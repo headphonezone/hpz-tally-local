@@ -2091,7 +2091,9 @@ async function rpBuildIn() {
   // numbers (its /hourly-activity link). Read-only.
   await step('rmsHourly', 'RMS Hourly Activity: reading RMS…', async () => {
     if (!rms.configured()) { R.rmsHourly = { note: 'RMS is not configured (RMS_API_URL / RMS_AGENT_SECRET in .env), so its Hourly Activity was not read.' }; return; }
-    try { R.rmsHourly = await rpRace(rms.hourlyActivity(ov.packingDay(today))); }
+    // RMS labels its answer with the day before (UTC of IST midnight): the numbers are for the day asked, so that is the date shown.
+    const day = ov.packingDay(today);
+    try { R.rmsHourly = { ...(await rpRace(rms.hourlyActivity(day))), date: day }; }
     catch (err) {
       if (err.status === 404) throw new Error('RMS has no hourly-activity link yet — the RMS update (RMS pull request #9) has to be merged and deployed first');
       throw err;
