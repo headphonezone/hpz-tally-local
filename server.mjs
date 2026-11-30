@@ -19,7 +19,7 @@ import { buildReport } from './lib/report.mjs';
 import { createMaterialOut } from './lib/create.mjs';
 import { applyReplacements } from './lib/replacements.mjs';
 import { stockItemUnits, withCompany } from './lib/tally.mjs';
-import { reportToXlsx, creditNoteReportToXlsx, gstReportToXlsx, missingInvoiceToXlsx, tableToXlsx } from './lib/excel.mjs';
+import { reportToXlsx, creditNoteReportToXlsx, gstReportToXlsx, missingInvoiceToXlsx, tableToXlsx, xlsxToPdfHtml } from './lib/excel.mjs';
 import * as gst from './lib/gst.mjs';
 import * as dmail from './lib/dispatchmail.mjs';
 import * as mi from './lib/missing.mjs';
@@ -2664,8 +2664,30 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+// "Download PDF" beside every "Download Excel": the very same request with &pdf=1 — the Excel is built as usual, then printed as a PDF
+// (landscape tables, one page-run per sheet). `handle` runs against a capture object instead of the real response.
+async function asPdf(req, res, url) {
+  url.searchParams.delete('pdf'); req.url = url.pathname + url.search;
+  const cap = { statusCode: 200, headers: {}, chunks: [], headersSent: false,
+    writeHead(c, h) { this.statusCode = c; Object.assign(this.headers, h || {}); return this; }, setHeader(k, v) { this.headers[k] = v; },
+    write(c) { this.chunks.push(Buffer.from(c)); return true; }, end(c) { if (c) this.chunks.push(Buffer.from(c)); }, on() {}, once() {} };
+  await handle(req, cap, url);
+  const body = Buffer.concat(cap.chunks);
+  const hv = (n) => String(Object.entries(cap.headers).find(([k]) => k.toLowerCase() === n)?.[1] || '');
+  if (cap.statusCode !== 200 || !/spreadsheetml/.test(hv('content-type'))) { res.writeHead(cap.statusCode, cap.headers); return res.end(body); }
+  const base = (/filename="?([^";]+?)\.xlsx/i.exec(hv('content-disposition')) || [])[1] || 'report';
+  const out = join(HERE, 'data', `table_${Date.now()}.pdf`);
+  const pdf = await dmail.buildPdf(await xlsxToPdfHtml(body, { title: base.replace(/[-_]+/g, ' ') }), out, new Date());
+  if (!pdf) return json(res, 500, { error: 'The PDF could not be made (no Edge/Chrome found on this PC) — use Download Excel.' });
+  const buf = await readFile(pdf);
+  try { unlinkSync(pdf); } catch { /* left for the next clean-up */ }
+  res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': `attachment; filename="${base}.pdf"` });
+  return res.end(buf);
+}
+
 async function handle(req, res, url) {
   try {
+    if (url.searchParams.get('pdf') === '1' && /^\/api\/(excel|cn\/excel|gst\/excel|mi\/excel|xlsx)$/.test(url.pathname)) return await asPdf(req, res, url);
     if (url.pathname === '/' || url.pathname === '/index.html') {
       const html = await readFile(join(HERE, 'public', 'index.html'));
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });

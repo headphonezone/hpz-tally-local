@@ -799,7 +799,7 @@ $('createSel').onclick = async () => {
   state();
 };
 
-$('excel').onclick = () => { location.href = '/api/excel'; };
+$('excel').onclick = () => { xlGo('/api/excel'); };
 $('q').oninput = () => { clearTimeout(window._t); window._t = setTimeout(load, 250); };
 $('all').onchange = async (e) => {
   // Fetch every ready wcid directly rather than use the (possibly paginated) in-memory `rows` —
@@ -1499,15 +1499,33 @@ const cnTallyDate = (yyyymmdd) => fmtDate(String(yyyymmdd).replace(/(\d{4})(\d{2
 // answers with a workbook (/api/xlsx). Numbers stay numbers; dates are yyyy-mm-dd.
 const xlDay = (v) => { const m = String(v ?? '').match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m ? `${m[1]}-${m[2]}-${m[3]}` : String(v ?? ''); };
 const xlNum = (v) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+// "Download PDF" beside every "Download Excel" (added below): it presses that Excel button with xlWantPdf set, and the download then comes
+// back as a PDF of the very same sheets (the server prints the workbook). The flag is used by the next download, then cleared.
+let xlWantPdf = false, xlPdfTimer = null;
+const xlTakePdf = () => { const w = xlWantPdf; xlWantPdf = false; return w; };
+const xlGo = (u) => { location.href = xlTakePdf() ? u + (u.includes('?') ? '&' : '?') + 'pdf=1' : u; };
+function addPdfButtons() {
+  document.querySelectorAll('button#excel, button[id$="-excel"]').forEach((x) => {
+    if (x.id === 'rp-excel' || x.nextElementSibling?.dataset?.pdfFor === x.id) return;   // Generate Report has its own PDF
+    const b = document.createElement('button');
+    b.textContent = 'Download PDF'; b.dataset.pdfFor = x.id; b.disabled = x.disabled; b.hidden = x.hidden;
+    b.onclick = () => { if (x.disabled) return; xlWantPdf = true; clearTimeout(xlPdfTimer); xlPdfTimer = setTimeout(() => { xlWantPdf = false; }, 60000); x.click(); };
+    x.after(b);
+    new MutationObserver(() => { b.disabled = x.disabled; b.hidden = x.hidden; }).observe(x, { attributes: true, attributeFilter: ['disabled', 'hidden'] });
+  });
+}
+addPdfButtons();
+new MutationObserver(addPdfButtons).observe(document.body, { childList: true, subtree: true });
 async function xlDownload(name, sheets, btn) {
+  const pdf = xlTakePdf();
   if (!sheets.some((s) => s.rows.length)) return alert('Nothing to download yet.');
   const label = btn?.textContent, file = `${name}-${new Date().toISOString().slice(0, 10)}`;
   if (btn) { btn.disabled = true; btn.textContent = 'Preparing…'; }
   try {
-    const r = await fetch('/api/xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file, sheets }) });
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'could not make the Excel file');
+    const r = await fetch(pdf ? '/api/xlsx?pdf=1' : '/api/xlsx', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file, sheets }) });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || (pdf ? 'could not make the PDF' : 'could not make the Excel file'));
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(await r.blob()); a.download = `${file}.xlsx`;
+    a.href = URL.createObjectURL(await r.blob()); a.download = `${file}.${pdf ? 'pdf' : 'xlsx'}`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
   } catch (err) { alert(err.message); }
@@ -1578,7 +1596,7 @@ $('cn-build').onclick = async () => {
   state();
 };
 
-$('cn-excel').onclick = () => { location.href = '/api/cn/excel'; };
+$('cn-excel').onclick = () => { xlGo('/api/cn/excel'); };
 
 async function cnLoadRows() {
   const d = await (await fetch('/api/cn/rows')).json();
@@ -2201,7 +2219,7 @@ for (const k of Object.keys(GST)) {
     gs[k].sub = t.dataset.gsub; gs[k].filter = t.dataset.gsub === 'docs' ? 'open' : 'missing'; gstRender(k);
   });
   $(`${k}-build`).onclick = () => gstFetch(k);
-  $(`${k}-excel`).onclick = () => { location.href = `/api/gst/excel?kind=${k}`; };
+  $(`${k}-excel`).onclick = () => { xlGo(`/api/gst/excel?kind=${k}`); };
   $(`${k}-q`).oninput = () => gstRender(k);
   if (GST[k].portal) $(`${k}-portal`).onclick = () => gstPortal(k);
 }
@@ -2431,7 +2449,7 @@ async function miReanalyze() {
 }
 $('mi-type').onchange = () => { $('mi-series').value = ''; miReanalyze(); };
 $('mi-series').onchange = miReanalyze;
-$('mi-excel').onclick = () => { location.href = '/api/mi/excel'; };
+$('mi-excel').onclick = () => { xlGo('/api/mi/excel'); };
 $('mi-q').oninput = miRender;
 
 // --- Generate Report ----------------------------------------------------------------------------
