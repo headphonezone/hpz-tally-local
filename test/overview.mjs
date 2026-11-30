@@ -115,3 +115,33 @@ assert.equal(tries.A, 2, 'A failed once and succeeded on the retry'); assert.equ
 assert.ok(note.startsWith('1 of 3 Unicommerce lookups still failed after retrying'), note);
 assert.equal(await lookupUnicommerce(['D', 'E'], null, null, { lookup: async () => ({ found: false }), configured: () => true, pause: 0 }), '');
 console.log('uc retry: ok');
+
+// Missing e-Way Bill / e-Invoice lines, and the items behind every count (screen only: the PDF keeps the counts).
+const ibase = { ...clear, window: { days: ['2026-11-26', '2026-11-27'] } };
+const withItems = attention({
+  ...ibase,
+  ewb: { overdue: 1, missing: 2, overdueList: [{ voucher: 'INV-1', date: '20261125', party: 'Ravi', doc: '5820 9037 8727', deadline: '2026-11-26T10:00:00.000Z' }],
+    missingList: [{ voucher: 'INV-2', date: '20261126', party: 'Anu', value: 125000, reason: 'value 125,000 > 50,000, no e-Way Bill' }, { voucher: 'INV-3', date: '20261126', party: 'Bala', value: 80000, reason: 'no e-Way Bill' }] },
+  einv: { overdue: 0, missing: 1, missingList: [{ voucher: 'INV-4', date: '20261127', party: 'Cee', value: 5000, reason: 'registered customer, no IRN' }] },
+  sales: { missing: 1, errors: [], list: [{ invoice: 'HPZ-9', order: 'SO-1', date: '26-11-2026', customer: 'Dev' }] },
+  invoices: { counts: { missing: 1 }, list: [{ id: 'HPZPL2627-218043', date: '20261126' }] },
+  stock: { checked: true, pending: 1, list: [{ reference: 'RET72', item: 'KZ - ZS10', qty: 2 }] },
+  gatewayPending: { missing: 1, list: [{ ref: '#100890', kind: 'payment', date: '2026-11-26', amount: 1499.5 }] },
+  serviceGodown: { threshold_days: 10, over_threshold: 1, units: [{ ref: 'WCID5', rma_number: 'RMA1', return_type: 'WCID', product_name: 'FiiO - K3', days: 41 }] },
+  fvSales: { unsold: 1, list: [{ number: '169', date: '20261028', boe: '4718942' }] },
+});
+assert.deepEqual(withItems.lines.map((l) => [l.section, l.n]), [['E-Way Bill', 1], ['Missing E-Way Bill', 2], ['Missing E-Invoice', 1], ['Missing Sales', 1], ['Missing Invoice Numbers', 1],
+  ['Stock Journal', 1], ['Payment Gateway', 1], ['Service Godown', 1], ['No Sales Transfer Made to HPZ', 1]]);
+const L = (sec) => withItems.lines.find((l) => l.section === sec).items;
+assert.deepEqual(L('Missing E-Way Bill').head, ['Invoice', 'Date', 'Party', 'Value', 'Why']);
+assert.deepEqual(L('Missing E-Way Bill').rows[0], ['INV-2', '26 Nov 2026', 'Anu', '1,25,000', 'value 125,000 > 50,000, no e-Way Bill']);
+assert.equal(L('E-Way Bill').rows[0][3], '5820 9037 8727'); assert.equal(L('Missing Invoice Numbers').rows[0][1], '26 Nov 2026');
+assert.deepEqual(L('Service Godown').rows[0], ['WCID5', 'RMA1', 'WCID', 'FiiO - K3', '41']); assert.deepEqual(L('Payment Gateway').rows[0], ['#100890', 'payment', '26 Nov 2026', '1,499.5']);
+// no lists -> counts only (nothing breaks); more than 300 -> capped, with the rest counted
+assert.ok(!('items' in attention({ ...ibase, ewb: { overdue: 3, missing: 0 } }).lines[0]));
+const many = attention({ ...ibase, sales: { missing: 400, errors: [], list: Array.from({ length: 400 }, (_, i) => ({ invoice: 'I' + i, order: '', date: '', customer: '' })) } }).lines[0].items;
+assert.equal(many.rows.length, 300); assert.equal(many.more, 100);
+// The PDF is unchanged: the lines show as counts only, no item cells.
+const pdf = reportHtml({ ...ibase, builtAt: '2026-11-28T06:00:00.000Z', ewb: { overdue: 1, missing: 2, overdueList: [{ voucher: 'INV-1', party: 'Ravi' }], missingList: [{ voucher: 'INV-2', party: 'Anu', reason: 'no e-Way Bill' }] } });
+assert.ok(pdf.includes('Missing E-Way Bill') && pdf.includes('Invoices with no e-Way Bill') && !pdf.includes('INV-2') && !pdf.includes('Ravi'));
+console.log('overview items: ok');

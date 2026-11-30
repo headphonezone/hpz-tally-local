@@ -2000,7 +2000,10 @@ async function rpBuildIn() {
       for (const kind of ['ewb', 'einv']) {
         rpCheckStop();
         const r = await gst.buildReport(kind, weekFrom, y, vouchers, ctx.company);
-        R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, warnings: r.warnings || [] };
+        // overdueList / missingList: what the counts are made of, for the screen only (the PDF and Excel keep the counts).
+        R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, missing: r.missingCounts?.missing || 0, warnings: r.warnings || [],
+          overdueList: (r.docs || []).filter((d) => d.status === 'overdue').map((d) => ({ voucher: d.voucher_number, date: d.voucher_date, party: d.party, doc: d.ref || d.id, deadline: d.deadline })),
+          missingList: (r.missing || []).filter((m) => m.status === 'missing').map((m) => ({ voucher: m.voucher_number, date: m.voucher_date, party: m.party, value: m.value, reason: m.reason })) };
       }
     });
 
@@ -2035,7 +2038,8 @@ async function rpBuildIn() {
     const t = await sjAnnotateBatches(batches);
     const entries = batches.flatMap((b) => b.groups.flatMap((g) => g.entries));
     R.stock = { batches: batches.length, entries: entries.length, checked: t.checked, note: t.checked ? '' : t.why,
-      pending: t.checked ? entries.filter((e) => !(e.inTally || []).length).length : null };
+      pending: t.checked ? entries.filter((e) => !(e.inTally || []).length).length : null,
+      list: t.checked ? entries.filter((e) => !(e.inTally || []).length).map((e) => ({ reference: e.reference || e.source_ref_no || '', item: e.item, qty: e.qty })) : [] };
   });
 
   // 5) The gaps in the invoice numbers, checked in Unicommerce (no Tally).
@@ -2055,6 +2059,7 @@ async function rpBuildIn() {
     const office = ucsales.officeOfCompany(ctx.company);
     const errors = [];
     let orders = 0, missing = 0, undated = 0, otherOffice = 0;
+    const list = [];
     S.rpJob.message = `Missing sales: Unicommerce report ${R.window.from} to ${R.window.to}…`;
     try {
       const all = (await rpRace(uc.fetchSalesReport(R.window.from, R.window.to))).orders;
@@ -2064,12 +2069,12 @@ async function rpBuildIn() {
       for (const o of mine) {
         if (!R.window.days.includes(ov.isoOfOrder(o.date))) { undated++; continue; }
         orders++;
-        if (!taken.has(o.invoice)) missing++;
+        if (!taken.has(o.invoice)) { missing++; list.push({ invoice: o.invoice, order: o.saleOrderNumber || '', date: o.date || '', customer: o.customerName || '' }); }
       }
     } catch (err) {
       errors.push({ range: `${R.window.from} to ${R.window.to}`, message: rpStopped() ? 'stopped' : err.message });
     }
-    R.sales = { office, orders, missing, undated, otherOfficeSkipped: otherOffice, errors };
+    R.sales = { office, orders, missing, undated, otherOfficeSkipped: otherOffice, errors, list };
   });
 
   // 8) BOEs posted in Ferrari Video whose sale to Headphone Zone has not been made (reads FV by name, whichever company is in front).
@@ -2115,7 +2120,8 @@ async function rpBuildIn() {
     const g = S.pgReport;
     R.gatewayPending = g?.tally && !g.tally.error
       ? { file: g.fileName, label: g.label, matchedAt: g.builtAt, checkedAt: g.tally.checkedAt || null,
-          missing: g.tally.missing, commissionMissing: g.tally.commission?.missing || 0, total: g.summary?.total ?? null }
+          missing: g.tally.missing, commissionMissing: g.tally.commission?.missing || 0, total: g.summary?.total ?? null,
+          list: (g.rows || []).filter((x) => x.tally?.state === 'missing').slice(0, 500).map((x) => ({ ref: x.ref, kind: x.kind, date: x.date, amount: x.amount })) }
       : { file: g?.fileName || null, label: g?.label || null, missing: null, commissionMissing: null,
           note: g ? 'that file was not checked against Tally' : 'no Payment Gateway file has been matched in this session — match one on the Payment Gateway tab to count its pending journals' };
   });
