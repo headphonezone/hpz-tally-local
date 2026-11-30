@@ -300,7 +300,10 @@ async function sjAnnotateBatches(batches, { fresh = false } = {}) {
 async function sjWarm() {
   if (tallyBusy()) return;
   sjBusy = true;
-  try { await sjTallyIndex({ refreshOld: true }); } catch { /* Tally closed or no company open: nothing to keep warm */ } finally { sjBusy = false; }
+  try {
+    const { name, error } = await hzPin();   // keep Headphone Zone's journals warm, whatever is in front
+    if (!error) await withCompany(name, () => sjTallyIndex({ refreshOld: true }));
+  } catch { /* Tally closed or no company open: nothing to keep warm */ } finally { sjBusy = false; }
 }
 setTimeout(sjWarm, 15e3).unref();
 setInterval(sjWarm, 20 * 60e3).unref();
@@ -1612,14 +1615,21 @@ async function gstAutoTick() {
   if (tallyBusy()) return;   // another job holds Tally: try again next minute
   gstAutoBusy = true;
   try {
-    let company;
-    if (!(await ping()) || !(company = await activeCompany())) throw new Error('Tally is not running or no company is open');
+    // Headphone Zone by name — never the books of a Ferrari Video that happens to be in front (with FV in front this job saw 2 open bills
+    // instead of Headphone Zone's and closed none, 2026-11-30).
+    const { name: pin, error: pinError } = await hzPin();
+    if (pinError) throw new Error(pinError);
     const to = gst.istToday();
-    await periodGuard(to);
     const d = new Date(`${to}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - (AUTO_DAYS - 1));
     const from = d.toISOString().slice(0, 10);
-    const vouchers = await gst.readTally(gst.isoDays(from, to));
-    snapshotSave(company, vouchers);   // what the 09:00 mail uses when Tally is not open then
+    const vouchers = await withCompany(pin, async () => {
+      let company;
+      if (!(await ping()) || !(company = await activeCompany())) throw new Error('Tally is not running or no company is open');
+      await periodGuard(to);
+      const v = await gst.readTally(gst.isoDays(from, to));
+      snapshotSave(company, v);   // what the 09:00 mail uses when Tally is not open then
+      return v;
+    });
     gstAutoBusy = false;   // the rest is Supabase + BigQuery only
     const r = await gst.autoCloseDispatched(vouchers);
     gstAuto.result = { ...r, from, to };
@@ -1686,6 +1696,9 @@ async function dispatchMailRun({ send = true, pull = true, to = null, offline = 
   let vouchers, company, tallyAsOf = null, portal = null, portalError = '';
   dmBusy = true;
   try {
+    // The mail is about Headphone Zone: its Tally reads name that company, whatever is in front.
+    const pin = !offline && (await ping()) ? (await hzPin()).name : null;
+    await withCompany(pin, async () => {
     if (!offline && (await ping())) company = await activeCompany();
     if (company) {
       await periodGuard(last);
@@ -1708,6 +1721,7 @@ async function dispatchMailRun({ send = true, pull = true, to = null, offline = 
         });
       } catch (err) { portalError = err.message; }   // the report still goes, saying plainly that it is Tally only
     }
+    });
   } finally { dmBusy = false; }   // the rest is Supabase, BigQuery and the mail server
 
   let closed = null;
