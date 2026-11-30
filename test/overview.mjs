@@ -105,3 +105,13 @@ assert.equal(packingHtml(null), '');
 assert.ok(reportHtml({ ...clear, packing: P }).includes('Camera scans per hour'));
 assert.deepEqual(attention({ ...clear, packing: { note: 'not set up' } }).notes, ['not set up']);
 console.log('overview packing: ok');
+
+// Unicommerce lookups that time out are retried before anything is reported.
+import { lookupUnicommerce } from '../lib/missing.mjs';
+const tries = {};
+const flaky = async (id) => { tries[id] = (tries[id] || 0) + 1; if (id === 'A' && tries[id] < 2) throw new Error('timeout'); if (id === 'B') throw new Error('timeout'); return { found: true, orderStatus: 'X', packageStatus: 'Y' }; };
+const note = await lookupUnicommerce(['A', 'B', 'C'], null, null, { lookup: flaky, configured: () => true, pause: 0 });
+assert.equal(tries.A, 2, 'A failed once and succeeded on the retry'); assert.equal(tries.B, 3, 'B: first pass + two retries');
+assert.ok(note.startsWith('1 of 3 Unicommerce lookups still failed after retrying'), note);
+assert.equal(await lookupUnicommerce(['D', 'E'], null, null, { lookup: async () => ({ found: false }), configured: () => true, pause: 0 }), '');
+console.log('uc retry: ok');
