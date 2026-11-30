@@ -799,7 +799,7 @@ $('createSel').onclick = async () => {
   state();
 };
 
-$('excel').onclick = () => { xlGo('/api/excel'); };
+$('excel').onclick = () => { xlGo('/api/excel?' + new URLSearchParams({ status: filter, q: $('q').value.trim() })); };
 $('q').oninput = () => { clearTimeout(window._t); window._t = setTimeout(load, 250); };
 $('all').onchange = async (e) => {
   // Fetch every ready wcid directly rather than use the (possibly paginated) in-memory `rows` —
@@ -1596,7 +1596,7 @@ $('cn-build').onclick = async () => {
   state();
 };
 
-$('cn-excel').onclick = () => { xlGo('/api/cn/excel'); };
+$('cn-excel').onclick = () => { xlGo('/api/cn/excel?' + new URLSearchParams({ f: cnFilter, q: $('cn-q').value.trim() })); };
 
 async function cnLoadRows() {
   const d = await (await fetch('/api/cn/rows')).json();
@@ -2219,7 +2219,7 @@ for (const k of Object.keys(GST)) {
     gs[k].sub = t.dataset.gsub; gs[k].filter = t.dataset.gsub === 'docs' ? 'open' : 'missing'; gstRender(k);
   });
   $(`${k}-build`).onclick = () => gstFetch(k);
-  $(`${k}-excel`).onclick = () => { xlGo(`/api/gst/excel?kind=${k}`); };
+  $(`${k}-excel`).onclick = () => { xlGo('/api/gst/excel?' + new URLSearchParams({ kind: k, sub: gs[k].sub, f: gs[k].filter, q: $(`${k}-q`).value.trim() })); };
   $(`${k}-q`).oninput = () => gstRender(k);
   if (GST[k].portal) $(`${k}-portal`).onclick = () => gstPortal(k);
 }
@@ -2449,7 +2449,7 @@ async function miReanalyze() {
 }
 $('mi-type').onchange = () => { $('mi-series').value = ''; miReanalyze(); };
 $('mi-series').onchange = miReanalyze;
-$('mi-excel').onclick = () => { xlGo('/api/mi/excel'); };
+$('mi-excel').onclick = () => { xlGo('/api/mi/excel?' + new URLSearchParams({ f: miFilter, q: $('mi-q').value.trim() })); };
 $('mi-q').oninput = miRender;
 
 // --- Generate Report ----------------------------------------------------------------------------
