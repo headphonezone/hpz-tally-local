@@ -668,8 +668,8 @@ async function state() {
   const warn = $('stale');
   if (stale) {
     warn.style.display = 'block';
-    warn.innerHTML = `This report was built against <b>${esc(reportCompany)}</b>, but Tally now has `
-      + `<b>${esc(openCompany)}</b> open. The rows below are from the old company — rebuild before creating anything.`;
+    warn.innerHTML = `This report is for <b>${esc(reportCompany)}</b>, but Tally has <b>${esc(openCompany)}</b> in front. `
+      + `Reading is fine; to create anything, bring <b>${esc(reportCompany)}</b> to the front in Tally.`;
   } else if (reportCompany && !openCompany) {
     warn.style.display = 'block';
     warn.innerHTML = `The company this report was built from is no longer open in Tally. `
@@ -1197,7 +1197,7 @@ let sjmBatches = [];
 let sjmTally = { checked: false, why: '' };   // did the server look in Tally for each entry?
 let sjmPosting = false;
 let sjmSel = new Set();   // movement_id of the cases ticked, across batches
-let sjmCompanyOpen = null;
+let sjmCompanyOpen = null, sjmFor = null;
 
 async function sjmLoad(keepProblem = false) {
   if (!keepProblem) $('sjm-problem').innerHTML = '';
@@ -1207,6 +1207,7 @@ async function sjmLoad(keepProblem = false) {
     if (!r.ok) throw new Error(d.error || 'could not load batches from RMS');
     sjmBatches = d.batches;
     sjmTally = d.tally || { checked: false, why: '' };
+    sjmFor = d.company || null;   // the company this list was read for (by name): a post must go to that one
   } catch (err) {
     sjmBatches = [];
     $('sjm-list').innerHTML = `<p class="bad" style="padding:22px">${esc(err.message)}</p>`;
@@ -1313,7 +1314,7 @@ async function sjmPost(batchId, condition, force) {
   try {
     r = await fetch('/api/sj/movement-post', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ batch_id: batchId, condition, expectedCompany: openCompany, testMode, force, movement_ids: ids }),
+      body: JSON.stringify({ batch_id: batchId, condition, expectedCompany: sjmFor || openCompany, testMode, force, movement_ids: ids }),
     });
     d = await r.json();
   } catch (err) {
@@ -1541,7 +1542,7 @@ function cnOnState(s) {
   const warn = $('cn-stale');
   if (rep && openCompany && rep.company !== openCompany) {
     warn.style.display = 'block';
-    warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — press <b>Fetch</b> again before creating anything.`;
+    warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front. Reading is fine; to create anything, bring <b>${esc(rep.company)}</b> to the front in Tally.`;
   } else if (rep && !openCompany) {
     warn.style.display = 'block';
     warn.innerHTML = `The company this list was fetched from (<b>${esc(rep.company)}</b>) is no longer open in Tally.`;
@@ -1654,7 +1655,7 @@ function cnBulkButton() {
   const b = $('cn-bulk'); if (!b) return;
   const picked = cnRows.filter((r) => cnSel.has(r.order_no) && r.status === 'ready'), test = $('cn-bulk-test').checked;
   const why = cnJobRunning ? '' : !openCompany ? 'open a company in Tally'
-    : cnRepCompany && cnRepCompany !== openCompany ? 'the open company changed — press Fetch again' : !picked.length ? 'nothing selected' : '';
+    : cnRepCompany && cnRepCompany !== openCompany ? 'bring the list\'s company to the front in Tally' : !picked.length ? 'nothing selected' : '';
   b.disabled = Boolean(why) || cnJobRunning;
   b.textContent = (picked.length ? `Create ${picked.length} credit note${picked.length === 1 ? '' : 's'} in Tally` : 'Create selected in Tally') + (test ? ' (TEST)' : '');
   $('cn-build').disabled = cnJobRunning;
@@ -1834,7 +1835,7 @@ function ucOnState(s) {
   const warn = $('uc-stale');
   if (rep && openCompany && rep.company !== openCompany) {
     warn.style.display = 'block';
-    warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — press <b>Fetch</b> again before creating anything.`;
+    warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front. Reading is fine; to create anything, bring <b>${esc(rep.company)}</b> to the front in Tally.`;
   } else if (rep && !openCompany) {
     warn.style.display = 'block';
     warn.innerHTML = `The company this list was fetched from (<b>${esc(rep.company)}</b>) is no longer open in Tally.`;
@@ -2027,7 +2028,7 @@ function ucBulkButton() {
   const b = $('uc-bulk'); if (!b) return;
   const picked = ucRows.filter((r) => ucSel.has(r.invoice) && r.status === 'ready'), test = $('uc-bulk-test').checked;
   const why = ucJobRunning ? '' : !openCompany ? 'open a company in Tally'
-    : ucRepCompany && ucRepCompany !== openCompany ? 'the open company changed — press Fetch again' : !picked.length ? 'nothing selected' : '';
+    : ucRepCompany && ucRepCompany !== openCompany ? 'bring the list\'s company to the front in Tally' : !picked.length ? 'nothing selected' : '';
   b.disabled = Boolean(why) || ucJobRunning;
   b.textContent = (picked.length ? `Create ${picked.length} Sales voucher${picked.length === 1 ? '' : 's'} in Tally` : 'Create selected in Tally') + (test ? ' (TEST)' : '');
   $('uc-build').disabled = ucJobRunning;
@@ -2240,7 +2241,7 @@ function gstOnState(s) {
     const rep = s.gstReport?.[k], j = s.gstJob?.[k], st = gs[k];
     st.running = Boolean(j?.running); st.company = rep?.company || null;
     const warn = $(`${k}-warn`), notes = [...(rep?.warnings || [])];
-    if (rep && openCompany && rep.company !== openCompany) notes.unshift(`This list was fetched from <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — press <b>Fetch</b> again.`);
+    if (rep && openCompany && rep.company !== openCompany) notes.unshift(`This list was fetched from <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front — the list is still about <b>${esc(rep.company)}</b> (read by name).`);
     warn.style.display = notes.length ? 'block' : 'none';
     warn.innerHTML = notes.map((n) => (n.includes('<b>') ? n : esc(n))).join('<br>');
 
@@ -2470,7 +2471,7 @@ function rpOnState(s) {
   $('rp-built').textContent = rep ? `Generated ${new Date(rep.builtAt).toLocaleString('en-GB')} · sales, invoice numbers, stock journals: ${(rep.window?.days || []).map(fmtDate).join(' & ') || '—'} · ${rep.company}` : '';
   const stale = rep && openCompany && rep.company && rep.company !== openCompany;
   $('rp-stale').style.display = stale ? 'block' : 'none';
-  if (stale) $('rp-stale').innerHTML = `This report was generated for <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — press <b>Generate report</b> again.`;
+  if (stale) $('rp-stale').innerHTML = `This report was generated for <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front — the report is still about <b>${esc(rep.company)}</b> (read by name).`;
   if (running) {
     rpShow(`Step ${Math.min((j.done || 0) + 1, j.total || 6)} of ${j.total || 6}: ${j.message}`, 'info');
     if (!rpPolling) rpPolling = setInterval(state, 1500);
@@ -2564,7 +2565,7 @@ function miOnState(s) {
   const warn = $('mi-stale');
   const stale = rep && openCompany && rep.company !== openCompany;
   warn.style.display = stale ? 'block' : 'none';
-  if (stale) warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — press <b>Fetch</b> again.`;
+  if (stale) warn.innerHTML = `This list was fetched from <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front — the list is still about <b>${esc(rep.company)}</b> (read by name).`;
   if (miRunning) {
     miShow(j.message, 'info');
     if (!miPolling) miPolling = setInterval(state, 1500);
@@ -3089,7 +3090,7 @@ function codOnState(s) {
   $('cod-built').textContent = rep ? `${rep.fileName} · checked ${new Date(rep.builtAt).toLocaleString('en-GB')} · ${rep.company}` : '';
   const stale = Boolean(rep && openCompany && rep.company !== openCompany);
   $('cod-stale').style.display = stale ? 'block' : 'none';
-  if (stale) $('cod-stale').innerHTML = `This file was checked against <b>${esc(rep.company)}</b>, but Tally now has <b>${esc(openCompany)}</b> open — upload it again before posting.`;
+  if (stale) $('cod-stale').innerHTML = `This file was checked against <b>${esc(rep.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front. Bring <b>${esc(rep.company)}</b> to the front in Tally before posting.`;
   if (codRunning) {
     codShow(j.message, 'info');
     if (!codPolling) codPolling = setInterval(state, 1500);

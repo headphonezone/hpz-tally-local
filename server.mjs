@@ -557,7 +557,9 @@ async function handleStockJournal(url, req, res) {
         for (const g of b.groups) Object.assign(g, movementRoute(g) || {});
       }
       const tally = await sjAnnotateBatches(batches);
-      return json(res, 200, { batches, tally });
+      let company = null;
+      try { company = await activeCompany(); } catch { /* Tally down: the screen falls back to the open one */ }   // pinned: the company it was read for
+      return json(res, 200, { batches, tally, company });
     } catch (err) {
       return json(res, err.status || 502, { error: err.message });
     }
@@ -1008,7 +1010,7 @@ async function handleCreditNote(url, req, res) {
     cnBusy = true;
     let company;
     try { company = await activeCompany(); } finally { cnBusy = false; }
-    if (company !== S.cnReport.company) return json(res, 409, { error: `The report was built in "${S.cnReport.company}" but Tally now has "${company || 'no company'}" open — press Fetch again.` });
+    if (company !== S.cnReport.company) return json(res, 409, { error: `This list is for "${S.cnReport.company}" but Tally has "${company || 'no company'}" in front. Bring "${S.cnReport.company}" to the front in Tally, then post.` });
     cnCreateBatch(orders.map(String), testMode === true);
     return json(res, 202, { started: true });
   }
@@ -1530,7 +1532,7 @@ async function handleUcSales(url, req, res) {
     ucBusy = true;
     let company;
     try { company = await activeCompany(); } finally { ucBusy = false; }
-    if (company !== S.ucReport.company) return json(res, 409, { error: `The report was built in "${S.ucReport.company}" but Tally now has "${company || 'no company'}" open — press Fetch again.` });
+    if (company !== S.ucReport.company) return json(res, 409, { error: `This list is for "${S.ucReport.company}" but Tally has "${company || 'no company'}" in front. Bring "${S.ucReport.company}" to the front in Tally, then post.` });
     ucCreateBatch(invoices.map(String), testMode === true, postDate ? String(postDate) : null);
     return json(res, 202, { started: true });
   }
@@ -1958,22 +1960,26 @@ const rpShift = (iso, n) => new Date(Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7)
 // The report is about the Headphone Zone books. Ferrari Video may be open (and in front) in the same Tally — then every read of the
 // report is pinned to the other company by name, so FV's vouchers are never mistaken for HPZ's (2026-11-28: with FV in front,
 // 1,25,391 sales showed as missing). Only the FV line (step 8) reads FV, by name.
-async function rpBuild() {
-  // Automatic, nothing to pick: the report reads the open company when it is not Ferrari Video, otherwise the other loaded one
-  // (Headphone Zone), always by name; only the sales-transfer line reads Ferrari Video.
-  let pin = null;
+// The company the Headphone Zone tabs READ, by name, whatever is in front in Tally: the open one unless that is Ferrari Video, then the
+// other loaded company. -> { name } (null: nothing to pin, Tally says so itself) or { error } (only Ferrari Video is loaded).
+// Only reads/Fetch jobs use it (PIN_REQUESTS). Posting is never pinned: it goes to the company in front and refuses unless that is the
+// company the data was read for (the guards that say "bring X to the front").
+async function hzPin() {
   try {
     const open = await activeCompany();
-    if (open && !/ferrari/i.test(open)) pin = open;
-    else {
-      pin = (await loadedCompanies()).find((c) => !/ferrari/i.test(c)) || null;
-      if (open && !pin) {
-        S.rpJob = { running: false, done: 0, total: 10, message: '', error: 'Ferrari Video is the only company open in Tally. The report is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
-        return;
-      }
-    }
-  } catch { /* the build reports Tally problems itself */ }
-  return withCompany(pin, () => rpBuildIn());
+    if (!open || !/ferrari/i.test(open)) return { name: open || null };
+    const other = (await loadedCompanies()).find((c) => !/ferrari/i.test(c));
+    return other ? { name: other } : { error: 'Ferrari Video is the only company open in Tally. This tab is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
+  } catch { return { name: null }; }
+}
+const PIN_REQUESTS = new Set(['POST /api/build', 'POST /api/cn/build', 'POST /api/uc/build', 'POST /api/mi/build', 'POST /api/gst/build', 'POST /api/gst/portal',
+  'POST /api/cod/upload', 'POST /api/pg/run', 'POST /api/pg/check', 'GET /api/sj/movement-batches']);
+
+async function rpBuild() {
+  // Automatic, nothing to pick: the report reads Headphone Zone by name; only the sales-transfer line reads Ferrari Video.
+  const { name, error } = await hzPin();
+  if (error) { S.rpJob = { running: false, done: 0, total: 10, message: '', error }; return; }
+  return withCompany(name, () => rpBuildIn());
 }
 async function rpBuildIn() {
   const t0 = Date.now();
@@ -2448,7 +2454,7 @@ async function codPost(awbs, optional) {
   S.codJob = { type: 'post', running: true, done: 0, total: awbs.length, message: 'Starting…', error: '' };
   try {
     const { company } = await ucTallyContext();
-    if (company !== S.codReport.company) throw new Error(`Tally now has "${company}" open, but this file was checked against "${S.codReport.company}". Upload it again.`);
+    if (company !== S.codReport.company) throw new Error(`This file was checked for "${S.codReport.company}" but Tally has "${company}" in front. Bring "${S.codReport.company}" to the front in Tally, then post.`);
     let r;
     try { r = await cod.post(S.codReport, awbs, { optional, log: codLog, onProgress: (p) => Object.assign(S.codJob, p) }); }
     finally { codSave(); }   // rows posted so far are marked done, even if a later batch stopped
@@ -2544,7 +2550,7 @@ async function pgPost(optional, only, commission, review = false) {
   let outcome;
   try {
     const { company } = await ucTallyContext();
-    if (R.company && company !== R.company) throw new Error('Tally now has "' + company + '" open, but this report was checked against "' + R.company + '". Press Check Tally first.');
+    if (R.company && company !== R.company) throw new Error('This report was checked for "' + R.company + '" but Tally has "' + company + '" in front. Bring "' + R.company + '" to the front in Tally, then post.');
     const deps = { journalsInRange, ledgersBillWise, existingLedgers, allLedgerNamesByLower, importVouchers,
       yearMaxJournal: cod.yearMaxJournal, journalNumbersTaken: cod.journalNumbersTaken, forgetJournalMax: cod.forgetJournalMax,
       invoiceBills: async (progress) => indexInvoices(await billScan('Sales', progress)),
@@ -2692,7 +2698,18 @@ async function asPdf(req, res, url) {
   return res.end(buf);
 }
 
+// Every request: a read / Fetch of a Headphone Zone tab runs with Headphone Zone named in each Tally read, so Ferrari Video being in front
+// can never make its books look like HPZ's ("invoice not in Tally" for a voucher that is in Tally, 2026-11-30). Posting requests are not.
 async function handle(req, res, url) {
+  if (PIN_REQUESTS.has(`${req.method} ${url.pathname}`)) {
+    const { name, error } = await hzPin();
+    if (error) return json(res, 409, { error });
+    if (name) return withCompany(name, () => handleRequest(req, res, url));
+  }
+  return handleRequest(req, res, url);
+}
+
+async function handleRequest(req, res, url) {
   try {
     if (url.searchParams.get('pdf') === '1' && /^\/api\/(excel|cn\/excel|gst\/excel|mi\/excel|xlsx)$/.test(url.pathname)) return await asPdf(req, res, url);
     if (url.pathname === '/' || url.pathname === '/index.html') {
