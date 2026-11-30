@@ -23,3 +23,12 @@ assert.ok(reportHtml({ ...clear, rmsHourly: H }).includes('Opened per camera'));
 assert.deepEqual(attention({ ...clear, rmsHourly: { note: 'RMS is down' } }).notes, ['RMS is down']);
 assert.deepEqual(attention({ ...clear, errors: { rmsHourly: 'x' } }).notes, ['Could not read RMS Hourly Activity: x']);
 console.log('rms-hourly: ok');
+
+// Service Godown aging: the RMS link, and the count as an attention line.
+const sg = await rms.serviceGodownAging(10);
+assert.ok(seen.u.endsWith('/api/stock-journal-link/service-godown-aging?days=10'));
+assert.deepEqual(attention({ ...clear, serviceGodown: { threshold_days: 10, total: 80, over_threshold: 12, oldest_days: 41 } }).lines,
+  [{ section: 'Service Godown', label: 'Not moved for more than 10 days', n: 12 }]);
+assert.deepEqual(attention({ ...clear, serviceGodown: { threshold_days: 10, total: 80, over_threshold: 0, oldest_days: 9 } }), { lines: [], notes: [] });
+assert.deepEqual(attention({ ...clear, serviceGodown: { note: 'RMS down' } }).notes, ['RMS down']);
+console.log('service godown: ok');

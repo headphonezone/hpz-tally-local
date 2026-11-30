@@ -1961,7 +1961,7 @@ async function rpBuild() {
     else {
       pin = (await loadedCompanies()).find((c) => !/ferrari/i.test(c)) || null;
       if (open && !pin) {
-        S.rpJob = { running: false, done: 0, total: 9, message: '', error: 'Ferrari Video is the only company open in Tally. The report is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
+        S.rpJob = { running: false, done: 0, total: 10, message: '', error: 'Ferrari Video is the only company open in Tally. The report is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
         return;
       }
     }
@@ -1972,7 +1972,7 @@ async function rpBuildIn() {
   const t0 = Date.now();
   const today = gst.istToday(), { from, to } = ov.fyBounds(today);
   const R = S.rpReport = { builtAt: new Date().toISOString(), from, to, company: '', errors: {}, partial: true };
-  S.rpJob = { running: true, done: 0, total: 9, message: 'Starting…', error: '' };
+  S.rpJob = { running: true, done: 0, total: 10, message: 'Starting…', error: '' };
   S.rpStopAsked = false;
   const step = async (key, label, fn) => {
     if (rpStopped()) { R.errors[key] = 'stopped before this step'; return; }
@@ -2020,7 +2020,7 @@ async function rpBuildIn() {
     });
 
   } catch (err) {
-    S.rpJob = { running: false, done: S.rpJob.done, total: 9, message: '', error: err.message };
+    S.rpJob = { running: false, done: S.rpJob.done, total: 10, message: '', error: err.message };
     rpBusy = false; R.partial = false;
     return;
   } finally { rpBusy = false; }
@@ -2100,6 +2100,16 @@ async function rpBuildIn() {
     }
   });
 
+  // 11) Service Godown: units of RMS's Godown Dashboard (Chennai Service Godown) that have been there more than 10 days — a count.
+  await step('serviceGodown', 'Service Godown: reading RMS…', async () => {
+    if (!rms.configured()) { R.serviceGodown = { note: 'RMS is not configured (RMS_API_URL / RMS_AGENT_SECRET in .env), so the Service Godown was not read.' }; return; }
+    try { R.serviceGodown = await rpRace(rms.serviceGodownAging(10)); }
+    catch (err) {
+      if (err.status === 404) throw new Error('RMS has no service-godown link yet — the RMS update (RMS pull request #10) has to be merged and deployed first');
+      throw err;
+    }
+  });
+
   // 7) Payment Gateway journals still to import: from the last gateway file matched on that tab (no file = nothing to count).
   await step('gatewayPending', 'Pending Payment Gateway journals…', async () => {
     const g = S.pgReport;
@@ -2111,7 +2121,7 @@ async function rpBuildIn() {
   });
 
   R.partial = false;
-  S.rpJob = { running: false, done: S.rpJob.done, total: 9, error: '', message: (rpStopped() ? `Stopped after ${Math.round((Date.now() - t0) / 1000)} s — what is below is only what had finished.` : `Report ready in ${Math.round((Date.now() - t0) / 1000)} s.`)
+  S.rpJob = { running: false, done: S.rpJob.done, total: 10, error: '', message: (rpStopped() ? `Stopped after ${Math.round((Date.now() - t0) / 1000)} s — what is below is only what had finished.` : `Report ready in ${Math.round((Date.now() - t0) / 1000)} s.`)
     + (Object.keys(R.errors).length ? ` ${Object.keys(R.errors).length} part(s) could not be read — see the notes on the page.` : '') };
 }
 
@@ -2121,7 +2131,7 @@ async function handleReport(url, req, res) {
     if (S.rpJob?.running) return json(res, 409, { error: 'The report is already being generated' });
     if (tallyBusy()) return json(res, 409, { error: 'Tally is busy with another job — try again in a moment' });
     if (!(await ping())) return json(res, 503, { error: 'Tally is not running' });
-    rpBuild().catch((err) => { rpBusy = false; S.rpJob = { running: false, done: 0, total: 9, message: '', error: err.message }; });
+    rpBuild().catch((err) => { rpBusy = false; S.rpJob = { running: false, done: 0, total: 10, message: '', error: err.message }; });
     return json(res, 202, { started: true });
   }
   if (p === '/stop' && req.method === 'POST') { S.rpStopAsked = true; return json(res, 200, { ok: true }); }
