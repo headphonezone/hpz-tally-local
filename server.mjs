@@ -34,6 +34,7 @@ import { salesNumbersInRange, companyPeriod, stockJournalsInRange } from './lib/
 import * as sj from './lib/stockjournal.mjs';
 import * as store from './lib/sjstore.mjs';
 import * as rms from './lib/rms.mjs';
+import { gstView, cnView, miView, moView } from './lib/exportview.mjs';
 import { S, runAs, anyUser, jobOwner, currentUser, pruneIdle } from './lib/userstate.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -989,7 +990,8 @@ async function handleCreditNote(url, req, res) {
   // The same report as an Excel workbook (from memory; Tally is not asked anything).
   if (p === '/excel') {
     if (!S.cnReport) return json(res, 409, { error: 'press Fetch first' });
-    const buffer = await creditNoteReportToXlsx(S.cnReport);
+    const sp = url.searchParams, view = sp.has('f') || sp.has('q') ? cnView(S.cnReport.rows, { filter: sp.get('f') || '', q: sp.get('q') || '' }) : null;
+    const buffer = await creditNoteReportToXlsx(view ? { ...S.cnReport, rows: view.rows, viewNote: view.note } : S.cnReport);
     const range = S.cnReport.from === S.cnReport.to ? S.cnReport.from : `${S.cnReport.from}-to-${S.cnReport.to}`;
     res.writeHead(200, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -1801,11 +1803,15 @@ async function handleGst(url, req, res) {
   if (p === '/excel') {
     const kind = kindOf(q('kind')), r = kind && S.gstReport[kind];
     if (!r) return json(res, 409, { error: 'press Fetch first' });
-    const buffer = await gstReportToXlsx(r);
+    // With ?sub= / ?f= / ?q= (the sub-tab, status card and search the tab shows) the workbook holds just that list.
+    const sp = url.searchParams, wantView = sp.has('sub') || sp.has('f') || sp.has('q');
+    const sub = sp.get('sub') === 'missing' ? 'missing' : 'docs';
+    const view = wantView ? gstView(r, { sub, filter: sp.get('f') || '', q: sp.get('q') || '' }) : null;
+    const buffer = await gstReportToXlsx(view ? { ...r, [sub === 'missing' ? 'missing' : 'docs']: view.rows, viewNote: view.note } : r, view ? { sub } : {});
     const range = r.from === r.to ? r.from : `${r.from}-to-${r.to}`;
     res.writeHead(200, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="${kind === 'ewb' ? 'eway-bills' : 'e-invoices'}-${range}.xlsx"`,
+      'Content-Disposition': `attachment; filename="${kind === 'ewb' ? 'eway-bills' : 'e-invoices'}-${range}${view ? `-${(sub === 'missing' ? 'missing-' : '') + (sp.get('f') || 'all')}` : ''}.xlsx"`,
     });
     return res.end(Buffer.from(buffer));
   }
@@ -1921,7 +1927,8 @@ async function handleMissing(url, req, res) {
   }
   if (p === '/excel') {
     if (!S.miReport) return json(res, 409, { error: 'press Fetch first' });
-    const buffer = await missingInvoiceToXlsx(S.miReport);
+    const sp = url.searchParams, view = sp.has('f') || sp.has('q') ? miView(S.miReport.rows, { filter: sp.get('f') || '', q: sp.get('q') || '' }) : null;
+    const buffer = await missingInvoiceToXlsx(view ? { ...S.miReport, rows: view.rows, viewNote: view.note } : S.miReport);
     res.writeHead(200, {
       'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       'Content-Disposition': `attachment; filename="missing-invoices-${S.miReport.from}-to-${S.miReport.to}.xlsx"`,
@@ -2783,7 +2790,9 @@ async function handle(req, res, url) {
 
     if (url.pathname === '/api/excel') {
       if (!S.report) return json(res, 409, { error: 'build the report first' });
-      const buffer = await reportToXlsx(S.report);
+      // With ?status= / ?q= (what the tab has selected) only those rows go in the workbook / PDF.
+      const sp = url.searchParams, view = sp.has('status') || sp.has('q') ? moView(S.report.rows, { status: sp.get('status') || '', q: sp.get('q') || '' }) : null;
+      const buffer = await reportToXlsx(view ? { ...S.report, rows: view.rows, viewNote: view.note } : S.report);
       const stamp = new Date().toISOString().slice(0, 10);
       res.writeHead(200, {
         'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
