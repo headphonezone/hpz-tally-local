@@ -2478,6 +2478,7 @@ function rpRender() {
   for (const l of A.lines) html += '<div class="panel"><h3 style="margin:0 0 6px">' + esc(l.section) + '</h3><div style="display:flex;justify-content:space-between;gap:16px;padding:6px 4px"><span>' + esc(l.label) + '</span><b class="bad">' + rpNum(l.n) + '</b></div></div>';
   if (!A.lines.length && !A.notes.length && !R.partial) html += '<div class="panel"><b class="ok">Nothing needs attention.</b></div>';
   html += A.notes.map((n) => '<p class="bad" style="font-size:12px;margin:6px 0">' + esc(n) + '</p>').join('');
+  if (R.rmsHourlyHtml) html += '<div class="panel" style="overflow-x:auto">' + R.rmsHourlyHtml + '</div>';
   if (R.packingHtml) html += '<div class="panel" style="overflow-x:auto">' + R.packingHtml + '</div>';
   if (R.partial) html += '<p class="muted">Still working — what needs attention appears as each check finishes.</p>';
   el.innerHTML = html;
@@ -2512,6 +2513,16 @@ $('rp-excel').onclick = (ev) => {
     sheets.push({ name: 'Picking', columns: ['Name', ...sl, 'Picked'], rows: P.people.filter((p) => p.picked).map((p) => [p.name, ...sl.map((s) => n(p.kk[s])), p.picked]) });
     sheets.push({ name: 'Cameras', columns: ['Camera', 'Floor', ...sl, 'Total'], rows: P.cameras.map((c) => [c.camera, c.floor || '', ...sl.map((s) => n(c.hours[s])), c.total]) });
     sum.splice(3, 0, ['Picking & Packing day', '', P.label]);
+  }
+  const H = R.rmsHourly;
+  if (H?.hours) {
+    const n = (x) => x || 0;
+    sheets.push({ name: 'RMS Hourly', columns: ['Hour', 'Good return', 'RTO', 'RET', 'WCID', 'Suspense', 'Opened', 'Inspections', 'Swaps', 'Godown new', 'Godown altered'],
+      rows: [...H.hours.map((r) => [r.label, n(r.good_return), n(r.RTO), n(r.RET), n(r.WCID), n(r.Suspense), n(r.returns_opened), n(r.inspections_done), n(r.swaps_done), n(r.godown_created), n(r.godown_altered)]),
+        ['Total', ...['good_return', 'RTO', 'RET', 'WCID', 'Suspense', 'returns_opened', 'inspections_done', 'swaps_done', 'godown_created', 'godown_altered'].map((k) => n(H.totals?.[k]))]] });
+    if ((H.by_camera || []).length) sheets.push({ name: 'RMS Cameras', columns: ['Camera', ...H.hours.map((r) => r.label), 'Total'],
+      rows: H.by_camera.map((c) => { const v = c.hours.map((x) => n(x.good_return) + n(x.RET) + n(x.WCID) + n(x.Suspense)); return [c.name, ...v, v.reduce((s, x) => s + x, 0)]; }) });
+    sum.splice(3, 0, ['RMS Hourly Activity day', '', H.date]);
   }
   xlDownload('generate-report', sheets, ev.currentTarget);
 };
