@@ -1318,6 +1318,16 @@ async function ucRest(ms, message) {
 }
 
 // Every Sales import reply is kept, so a refusal can be read later (like data/cod-import.log and purchase-import.log).
+// The voucher numbers Tally names as the reason a batch import was refused (reply.error_list[].data.import_result.vchnumber).
+// Tally refuses the WHOLE batch for one bad voucher (created 0), so these are the culprits and everything else in the batch is innocent.
+const ucCulprits = ucsales.refusedVouchers;
+async function ucWhyRefused(r) {
+  try {
+    const have = await existingLedgers([r.note.customer_email]);
+    if (![...have].length) return `Tally refused this voucher: the customer ledger "${r.note.customer_email}" does not exist in Tally (the rest of its batch was posted without it) — Fetch again to retry it`;
+  } catch { /* fall through to the general reason */ }
+  return 'Tally refused this voucher (the rest of its batch was posted without it) — Tally\'s own reason is in its import log (tally.imp)';
+}
 const ucLog = (what, sent, reply) => {
   try { appendFileSync(join(HERE, 'data', 'uc-import.log'), `${JSON.stringify({ at: new Date().toISOString(), what, sent: sent.map((v) => v.vouchernumber), reply })}\n`); } catch { /* best effort */ }
 };
@@ -1416,14 +1426,27 @@ async function ucCreateBatch(invoices, testMode, postDate = null) {
         if (fresh.company !== company) { result.stopped = true; result.companyChanged = `Tally's open company changed to "${fresh.company}". Check it is the right one, then try again.`; break; }
         lastCompanyCheck = Date.now();
       }
-      const batch = toPost.slice(i, i + UC_BATCH_SIZE);
+      let batch = toPost.slice(i, i + UC_BATCH_SIZE);
       for (const r of batch) r.status = 'posting';
       S.ucJob.message = `Posting ${i + 1}-${Math.min(i + UC_BATCH_SIZE, toPost.length)} of ${toPost.length}…`;
 
-      const vouchers = batch.map((r) => ucsales.buildSalesVoucher({ voucherNumber: r.invoice, date: r._tallyDate, note: r.note, billType: billTypeOf(r) }));
+      const build = (list) => list.map((r) => ucsales.buildSalesVoucher({ voucherNumber: r.invoice, date: r._tallyDate, note: r.note, billType: billTypeOf(r) }));
+      let vouchers = build(batch);
       let reply = null;
       const t0 = Date.now();
-      try { reply = await importVouchers(vouchers); ucLog(`Sales batch of ${vouchers.length} (${((Date.now() - t0) / 1000).toFixed(1)} s)`, vouchers, reply); }
+      try {
+        reply = await importVouchers(vouchers); ucLog(`Sales batch of ${vouchers.length} (${((Date.now() - t0) / 1000).toFixed(1)} s)`, vouchers, reply);
+        // One bad voucher makes Tally refuse the whole batch (2026-11-30: a missing customer ledger on one order left 39 good ones "not found in
+        // Tally after import"). The voucher(s) Tally names are set aside with the reason, and the rest is sent again (up to 3 rounds).
+        for (let round = 0; round < 3; round++) {
+          const bad = ucCulprits(reply), culprits = batch.filter((r) => bad.has(r.invoice));
+          if (!culprits.length || culprits.length === batch.length) break;
+          for (const r of culprits) { r.status = 'failed'; r.failure = await ucWhyRefused(r); result.failed++; S.ucJob.done++; }
+          batch = batch.filter((r) => !bad.has(r.invoice));
+          vouchers = build(batch);
+          reply = await importVouchers(vouchers); ucLog(`Sales batch re-sent without ${[...bad].join(', ')} (${vouchers.length})`, vouchers, reply);
+        }
+      }
       catch (err) {
         // Tally did not answer (hung, or closed). Some of this batch may still land in it, so none of these is called a failure
         // for certain: they are shown as failed with the reason, and the next Fetch finds the ones that did land ("already in Tally").
