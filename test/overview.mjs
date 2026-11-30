@@ -89,3 +89,19 @@ assert.deepEqual(all.rows.map((r) => r.id), ['HPZ2627-00002', 'HPZ2627-00005', '
 const some = await analyze(base, { window: { from: '20261126', to: '20261127' } });
 assert.deepEqual(some.rows.map((r) => r.id), ['HPZ2627-00005', 'HPZ2627-00008']);   // 00002 is between two 24 Nov vouchers
 console.log('overview window: ok');
+
+// Picking & Packing section: the day (Monday -> Saturday), only the hours anyone worked, target colouring, errors shown, in the PDF too.
+import { packingHtml, packingDay } from '../lib/overview.mjs';
+assert.equal(packingDay('2026-11-28'), '2026-11-27'); assert.equal(packingDay('2026-11-30'), '2026-11-28'); assert.equal(packingDay('2026-12-01'), '2026-11-30');
+const P = { label: 'Sat 28 Nov 2026', slots: ['Before 9:30', '09:30-10:30', '10:30-11:30'], totals: { packed: 50, picked: 70, packers: 2, pickers: 1, both: 1, atTarget: 1 },
+  people: [{ name: 'Ponni', role: 'Pack + Pick', packed: 40, picked: 70, total: 110, hours: 2, avg: 55, target: 40, pk: { '09:30-10:30': 40 }, kk: { '09:30-10:30': 30, '10:30-11:30': 40 } },
+    { name: 'Rani', role: 'Pack only', packed: 10, picked: 0, total: 10, hours: 1, avg: 10, target: 35, pk: { '09:30-10:30': 10 }, kk: {} }],
+  cameras: [{ camera: 'Camera 1', floor: 'First Floor', total: 50, hours: { '09:30-10:30': 50 } }, { camera: 'Camera 8', floor: '2nd Floor', total: 0, hours: {} }], errors: ['Live sheet: boom'] };
+const ph = packingHtml(P);
+assert.ok(ph.includes('Picking &amp; Packing — Sat 28 Nov 2026') && ph.includes('Ponni') && ph.includes('Camera 8') && ph.includes('Live sheet: boom'));
+assert.ok(!ph.includes('Before 9:30') && ph.includes('09:30-10:30') && ph.includes('10:30-11:30'), 'an hour nobody worked is left out');
+assert.ok(ph.includes('color:#1e8449">55.0') && !ph.includes('color:#1e8449">10.0'), 'green only at/above target');
+assert.equal(packingHtml(null), '');
+assert.ok(reportHtml({ ...clear, packing: P }).includes('Camera scans per hour'));
+assert.deepEqual(attention({ ...clear, packing: { note: 'not set up' } }).notes, ['not set up']);
+console.log('overview packing: ok');

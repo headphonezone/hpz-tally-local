@@ -9,6 +9,7 @@ import { dirname, join } from 'node:path';
 
 import { ping, activeCompany, loadedCompanies, listGodowns, listStockItemNames, addStockItemAliases, voucherNumbersOfType, importVouchers, importMasters, existingLedgers, allLedgerNamesByLower, creditNoteItems, readCreditNote, readSalesVouchersBatch, salesWithParty, readSaleFull } from './lib/tally.mjs';
 import * as fvsale from './lib/fvsale.mjs';
+import * as packing from './lib/packing.mjs';
 import * as cn from './lib/creditnote.mjs';
 import * as cnStore from './lib/cnstore.mjs';
 import * as uc from './lib/uc.mjs';
@@ -1960,7 +1961,7 @@ async function rpBuild() {
     else {
       pin = (await loadedCompanies()).find((c) => !/ferrari/i.test(c)) || null;
       if (open && !pin) {
-        S.rpJob = { running: false, done: 0, total: 7, message: '', error: 'Ferrari Video is the only company open in Tally. The report is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
+        S.rpJob = { running: false, done: 0, total: 8, message: '', error: 'Ferrari Video is the only company open in Tally. The report is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
         return;
       }
     }
@@ -1971,7 +1972,7 @@ async function rpBuildIn() {
   const t0 = Date.now();
   const today = gst.istToday(), { from, to } = ov.fyBounds(today);
   const R = S.rpReport = { builtAt: new Date().toISOString(), from, to, company: '', errors: {}, partial: true };
-  S.rpJob = { running: true, done: 0, total: 7, message: 'Starting…', error: '' };
+  S.rpJob = { running: true, done: 0, total: 8, message: 'Starting…', error: '' };
   S.rpStopAsked = false;
   const step = async (key, label, fn) => {
     if (rpStopped()) { R.errors[key] = 'stopped before this step'; return; }
@@ -2019,7 +2020,7 @@ async function rpBuildIn() {
     });
 
   } catch (err) {
-    S.rpJob = { running: false, done: S.rpJob.done, total: 7, message: '', error: err.message };
+    S.rpJob = { running: false, done: S.rpJob.done, total: 8, message: '', error: err.message };
     rpBusy = false; R.partial = false;
     return;
   } finally { rpBusy = false; }
@@ -2079,6 +2080,13 @@ async function rpBuildIn() {
     R.fvSales = { company: fv, checked: r.checked, unsold: r.unsold.length, list: r.unsold };
   });
 
+  // 9) Picking & Packing of the last working day (yesterday; Saturday when that is a Sunday), from the Packing dashboard: the Combined
+  // report (packing + picking per person per hour) and the hourly scans of every camera. Needs the web app set up (lib/packing.mjs).
+  await step('packing', 'Picking & Packing: reading the Packing dashboard…', async () => {
+    if (!packing.configured()) { R.packing = { note: 'Picking & Packing is not set up yet — PACKING_REPORT_URL and PACKING_REPORT_KEY are missing in .env (see ReportApi.js).' }; return; }
+    R.packing = await rpRace(packing.fetchPackingReport(ov.packingDay(today)));
+  });
+
   // 7) Payment Gateway journals still to import: from the last gateway file matched on that tab (no file = nothing to count).
   await step('gatewayPending', 'Pending Payment Gateway journals…', async () => {
     const g = S.pgReport;
@@ -2090,7 +2098,7 @@ async function rpBuildIn() {
   });
 
   R.partial = false;
-  S.rpJob = { running: false, done: S.rpJob.done, total: 7, error: '', message: (rpStopped() ? `Stopped after ${Math.round((Date.now() - t0) / 1000)} s — what is below is only what had finished.` : `Report ready in ${Math.round((Date.now() - t0) / 1000)} s.`)
+  S.rpJob = { running: false, done: S.rpJob.done, total: 8, error: '', message: (rpStopped() ? `Stopped after ${Math.round((Date.now() - t0) / 1000)} s — what is below is only what had finished.` : `Report ready in ${Math.round((Date.now() - t0) / 1000)} s.`)
     + (Object.keys(R.errors).length ? ` ${Object.keys(R.errors).length} part(s) could not be read — see the notes on the page.` : '') };
 }
 
@@ -2100,11 +2108,11 @@ async function handleReport(url, req, res) {
     if (S.rpJob?.running) return json(res, 409, { error: 'The report is already being generated' });
     if (tallyBusy()) return json(res, 409, { error: 'Tally is busy with another job — try again in a moment' });
     if (!(await ping())) return json(res, 503, { error: 'Tally is not running' });
-    rpBuild().catch((err) => { rpBusy = false; S.rpJob = { running: false, done: 0, total: 7, message: '', error: err.message }; });
+    rpBuild().catch((err) => { rpBusy = false; S.rpJob = { running: false, done: 0, total: 8, message: '', error: err.message }; });
     return json(res, 202, { started: true });
   }
   if (p === '/stop' && req.method === 'POST') { S.rpStopAsked = true; return json(res, 200, { ok: true }); }
-  if (p === '/report') return json(res, 200, S.rpReport ? { ...S.rpReport, attention: ov.attention(S.rpReport) } : null);
+  if (p === '/report') return json(res, 200, S.rpReport ? { ...S.rpReport, attention: ov.attention(S.rpReport), packingHtml: ov.packingHtml(S.rpReport.packing) } : null);
   // The same report as a PDF: its HTML (lib/overview.mjs) printed by headless Edge/Chrome, like the daily dispatch mail.
   if (p === '/pdf') {
     const R = S.rpReport;
