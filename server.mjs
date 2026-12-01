@@ -2160,7 +2160,9 @@ async function rpBuildIn() {
     const fv = (lastSeen.companies || []).find((c) => /ferrari/i.test(c));
     if (!fv) { R.fvSales = { unsold: null, note: 'Ferrari Video is not open in Tally, so the sales transfer to HPZ was not checked.' }; return; }
     const r = await withCompany(fv, () => fvsale.boesWithoutSale(from, today));
-    R.fvSales = { company: fv, checked: r.checked, unsold: r.unsold.length, list: r.unsold };
+    // Two kinds: no sale made to HPZ for the BOE at all, and a sale that was made but whose items/quantities differ from the purchase.
+    R.fvSales = { company: fv, checked: r.checked, unsold: r.unsold.length,
+      noSale: r.unsold.filter((u) => u.kind === 'nosale').length, mismatch: r.unsold.filter((u) => u.kind === 'mismatch').length, list: r.unsold };
   });
 
   // 9) Picking & Packing of the last working day (yesterday; Saturday when that is a Sunday), from the Packing dashboard: the Combined

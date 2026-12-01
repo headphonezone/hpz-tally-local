@@ -116,3 +116,19 @@ import { matchSales } from '../lib/fvsale.mjs';
   assert.deepEqual(matchSales([P('20261010')], [S('20261011', ['X', 1])]), [-1]);
 }
 console.log('fv-sale (matchSales): ok');
+
+// --- explainUnsold: no sale at all, or a sale whose items/quantities differ ---
+import { explainUnsold } from '../lib/fvsale.mjs';
+{
+  const P = (date, ...l) => ({ date, lines: l.map(([item, qty]) => ({ item, qty })) });
+  const S = (date, ...l) => ({ date, items: l.map(([item, qty]) => ({ item, qty })) });
+  const run = (ps, ss, n) => { const m = matchSales(ps, ss); assert.equal(m[n], -1); return explainUnsold(ps[n], ss, ss.map((s) => { const x = new Map(); for (const i of s.items) x.set(i.item.toLowerCase(), (x.get(i.item.toLowerCase()) || 0) + i.qty); return x; })); };
+  // Nothing on/after the purchase holds any of its items: no sale made.
+  assert.equal(run([P('20261001', ['X', 3])], [S('20261005', ['Z', 3])], 0).kind, 'nosale');
+  assert.equal(run([P('20261001', ['X', 3])], [S('20260930', ['X', 3])], 0).kind, 'nosale');   // sale is before the purchase
+  // Most items are on a sale but one is short / missing: a mismatch, with what differs.
+  const m = run([P('20261001', ['A900', 1], ['A900', 1], ['B', 2], ['C', 1])], [S('20261005', ['A900', 1], ['B', 2])], 0);
+  assert.equal(m.kind, 'mismatch'); assert.equal(m.sale, 0);
+  assert.deepEqual(m.diffs, ['A900: bought 2, sale has 1', 'C: not on the sale']);
+}
+console.log('fv-sale (explainUnsold): ok');
