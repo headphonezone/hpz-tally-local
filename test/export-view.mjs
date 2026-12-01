@@ -20,14 +20,14 @@ assert.deepEqual(gstView(rep, { sub: 'docs', filter: 'notintally' }).rows.map((r
 assert.equal(gstView(rep, { sub: 'docs', filter: '' }).rows.length, 6);
 assert.deepEqual(gstView(rep, { sub: 'docs', filter: 'overdue', q: 'a22' }).rows.map((r) => r.voucher_number), ['INV-2'], 'search narrows the card');
 assert.deepEqual(gstView(rep, { sub: 'missing', filter: 'missing' }).rows.map((r) => r.voucher_number), ['M-1']);
-assert.equal(gstView(rep, { sub: 'docs', filter: 'overdue' }).note, 'Overdue — 2 of 6');
+assert.equal(gstView(rep, { sub: 'docs', filter: 'overdue' }).note, 'Not dispatched / not cancelled — 2 of 6');
 
 const sheetsOf = async (buf) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf); return wb; };
 const v = gstView(rep, { sub: 'docs', filter: 'overdue' });
 let wb = await sheetsOf(await gstReportToXlsx({ ...rep, docs: v.rows, viewNote: v.note }, { sub: 'docs' }));
 assert.deepEqual(wb.worksheets.map((w) => w.name), ['Summary', 'e-Way Bills'], 'only the sheet that was on screen');
 assert.equal(wb.getWorksheet('e-Way Bills').rowCount, 3, 'header + the 2 overdue');
-let sumText = JSON.stringify(wb.getWorksheet('Summary').getSheetValues()); assert.ok(sumText.includes('Overdue — 2 of 6'));
+let sumText = JSON.stringify(wb.getWorksheet('Summary').getSheetValues()); assert.ok(sumText.includes('Not dispatched / not cancelled — 2 of 6'));
 wb = await sheetsOf(await gstReportToXlsx(rep));   // no view: both sheets, everything, as before
 assert.deepEqual(wb.worksheets.map((w) => w.name), ['Summary', 'e-Way Bills', 'Missing e-Way Bill']); assert.equal(wb.getWorksheet('e-Way Bills').rowCount, 7);
 
