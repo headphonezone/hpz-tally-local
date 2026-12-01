@@ -63,7 +63,9 @@ assert.deepEqual(attention({ company: 'Co', from: '2026-04-01', builtAt: '2026-1
 console.log('overview: ok');
 
 // FV: BOEs with no sale to HPZ is one more heading; "FV not open" is a note, not silence.
-assert.deepEqual(attention({ ...clear, fvSales: { unsold: 3 } }).lines, [{ section: 'No Sales Transfer Made to HPZ', label: 'BOEs not yet sold to Headphone Zone', n: 3 }]);
+assert.deepEqual(attention({ ...clear, fvSales: { unsold: 3 } }).lines, [{ section: 'No Sales Transfer Made to HPZ', label: 'No sale made to Headphone Zone', n: 3 }]);   // older result without kinds: all "no sale"
+assert.deepEqual(attention({ ...clear, fvSales: { unsold: 5, noSale: 2, mismatch: 3 } }).lines.map((l) => [l.label, l.n]),
+  [['No sale made to Headphone Zone', 2], ['Sale made, but items / quantities do not match the purchase', 3]]);
 assert.deepEqual(attention({ ...clear, fvSales: { unsold: 0 } }), { lines: [], notes: [] });
 assert.deepEqual(attention({ ...clear, fvSales: { unsold: null, note: 'Ferrari Video is not open in Tally' } }).notes, ['Ferrari Video is not open in Tally']);
 
@@ -128,10 +130,13 @@ const withItems = attention({
   stock: { checked: true, pending: 1, list: [{ reference: 'RET72', item: 'KZ - ZS10', qty: 2 }] },
   gatewayPending: { missing: 1, list: [{ ref: '#100890', kind: 'payment', date: '2026-11-26', amount: 1499.5 }] },
   serviceGodown: { threshold_days: 10, over_threshold: 1, units: [{ ref: 'WCID5', rma_number: 'RMA1', return_type: 'WCID', product_name: 'FiiO - K3', days: 41 }] },
-  fvSales: { unsold: 1, list: [{ number: '169', date: '20261028', boe: '4718942' }] },
+  fvSales: { unsold: 2, noSale: 1, mismatch: 1, list: [{ number: '56', date: '20260702', boe: '2265555', kind: 'nosale', closest: '', diffs: [] },
+    { number: '9', date: '20260428', boe: '8790590', kind: 'mismatch', closest: 'FVC/26-27/0012', diffs: ['Topping - A900: bought 2, sale has 1'] }] },
 });
 assert.deepEqual(withItems.lines.map((l) => [l.section, l.n]), [['E-Way Bill', 1], ['Missing E-Way Bill', 2], ['Missing E-Invoice', 1], ['Missing Sales', 1], ['Missing Invoice Numbers', 1],
-  ['Stock Journal', 1], ['Payment Gateway', 1], ['Service Godown', 1], ['No Sales Transfer Made to HPZ', 1]]);
+  ['Stock Journal', 1], ['Payment Gateway', 1], ['Service Godown', 1], ['No Sales Transfer Made to HPZ', 1], ['No Sales Transfer Made to HPZ', 1]]);
+assert.deepEqual(withItems.lines.at(-2).items.rows, [['56', '2 Jul 2026', '2265555']]);
+assert.deepEqual(withItems.lines.at(-1).items.rows, [['9', '28 Apr 2026', '8790590', 'FVC/26-27/0012', 'Topping - A900: bought 2, sale has 1']]);
 const L = (sec) => withItems.lines.find((l) => l.section === sec).items;
 assert.deepEqual(L('Missing E-Way Bill').head, ['Invoice', 'Date', 'Party', 'Value', 'Why']);
 assert.deepEqual(L('Missing E-Way Bill').rows[0], ['INV-2', '26 Nov 2026', 'Anu', '1,25,000', 'value 125,000 > 50,000, no e-Way Bill']);
