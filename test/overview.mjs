@@ -57,7 +57,7 @@ const A = attention(R);
 assert.deepEqual(A.lines.map((l) => [l.section, l.n]), [['E-Way Bill', 2], ['Missing Sales', 12], ['Missing Invoice Numbers', 1], ['Payment Gateway', 9]]);
 assert.deepEqual(A.notes, ['Could not read Stock Journals: x', 'Supabase: down', 'Missing sales is incomplete — Unicommerce failed for: a to b (timeout)', 'lookups failed for 2', 'Stock Journals could not be checked against Tally: RMS down']);
 const html = reportHtml(R);
-for (const x of ['E-Way Bill', 'Not dispatched', 'Missing Sales', 'Unicommerce orders not in Tally', 'Payment Gateway', 'Journals not posted in Tally', 'Supabase: down']) assert.ok(html.includes(x), x);
+for (const x of ['E-Way Bill', 'Not dispatched or cancelled', 'Missing Sales', 'Unicommerce orders not in Tally', 'Payment Gateway', 'Journals not posted in Tally', 'Supabase: down']) assert.ok(html.includes(x), x);
 for (const x of ['e-Invoice', 'Stock Journals not posted', 'Nothing needs attention', 'COD', 'yesterday', 'undefined']) assert.ok(!html.includes(x), 'should be absent: ' + x);
 assert.deepEqual(attention({ company: 'Co', from: '2026-04-01', builtAt: '2026-11-05T06:00:00.000Z' }), { lines: [], notes: [] }, 'an empty report does not throw');
 console.log('overview: ok');
@@ -150,13 +150,13 @@ console.log('overview items: ok');
 const nit = { ...ibase, ewb: { overdue: 2, notInTally: 3, overdueList: [{ voucher: 'INV-1', date: '20261125', party: 'Ravi', doc: '1111', deadline: '2026-11-26T10:00:00.000Z' }],
   notInTallyList: [{ voucher: 'INV-9', date: '2026-11-28', doc: '552113530148', deadline: '2026-11-29T06:15:00.000Z', checkedAt: '2026-11-30T06:40:58.328Z', status: 'overdue' }] }, einv: { overdue: 1 } };
 const nl = attention(nit).lines;
-assert.deepEqual(nl.map((l) => [l.section, l.label, l.n]), [['E-Way Bill', 'Not dispatched', 2], ['E-Way Bill', 'Not in Tally (on the GST portal)', 3], ['E-Invoice', 'Not dispatched', 1]]);
+assert.deepEqual(nl.map((l) => [l.section, l.label, l.n]), [['E-Way Bill', 'Not dispatched or cancelled', 2], ['E-Way Bill', 'Not in Tally (on the GST portal)', 3], ['E-Invoice', 'Not dispatched or cancelled', 1]]);
 assert.deepEqual(nl[1].items.head, ['Invoice', 'Invoice date', 'e-Way Bill', 'Status', 'Deadline', 'Portal checked']);
 assert.equal(nl[1].items.rows[0][0], 'INV-9'); assert.equal(nl[1].items.rows[0][2], '552113530148');
 assert.ok(!('items' in attention({ ...ibase, ewb: { overdue: 0, notInTally: 4 } }).lines[0]) && attention({ ...ibase, ewb: { overdue: 0, notInTally: 4 } }).lines[0].n === 4, 'a count with no list still shows');
 const nhtml = reportHtml({ ...nit, builtAt: '2026-11-30T06:00:00.000Z' });
 assert.equal((nhtml.match(/>E-Way Bill</g) || []).length, 1, 'one heading for both E-Way Bill lines');
-assert.ok(nhtml.includes('Not in Tally (on the GST portal)') && nhtml.includes('>Not dispatched<') && !nhtml.includes('INV-9'), 'PDF: counts only');
+assert.ok(nhtml.includes('Not in Tally (on the GST portal)') && nhtml.includes('>Not dispatched or cancelled<') && !nhtml.includes('INV-9'), 'PDF: counts only');
 console.log('overview not-in-tally: ok');
 
 // The dashboard's Combined report also has Packing-only and Picking-only pages: both come in the report, per person per hour.
@@ -169,15 +169,3 @@ assert.ok(pkPart.includes('color:#1e8449">40.0') && !pkPart.includes('color:#1e8
 assert.ok(!kkPart.includes('color:#1e8449'), 'picking target is 70: Ponni picked 70 over 2 hours = 35/h, not green');
 assert.ok(pkPart.indexOf('Ponni') < pkPart.indexOf('Rani'), 'sorted by most packed first');
 console.log('overview pack/pick split: ok');
-
-// Cancelled invoices are listed apart, for e-Way Bill and e-Invoice, with why.
-const cc = attention({ ...ibase, ewb: { overdue: 1, cancelled: 2, cancelledList: [
-    { voucher: 'HPZPL2627-221409', date: '20261128', party: '', doc: '552113530148', why: 'invoice cancelled in Tally — this e-Way Bill is still active on the GST portal: cancel it there too' },
-    { voucher: 'INV-7', date: '2026-11-27', party: 'Ravi', doc: '999', why: 'e-Way Bill cancelled in Tally — replaced by 1000' }] },
-  einv: { overdue: 0, cancelled: 1, cancelledList: [{ voucher: 'INV-8', date: '2026-11-27', party: 'Anu', doc: 'ack 55', why: 'IRN cancelled in Tally' }] } });
-assert.deepEqual(cc.lines.map((l) => [l.section, l.label, l.n]), [['E-Way Bill', 'Not dispatched', 1], ['E-Way Bill', 'Cancelled', 2], ['E-Invoice', 'Cancelled', 1]]);
-assert.deepEqual(cc.lines[1].items.head, ['Invoice', 'Date', 'Party', 'Document', 'Why cancelled']);
-assert.equal(cc.lines[1].items.rows[0][0], 'HPZPL2627-221409'); assert.match(cc.lines[1].items.rows[0][4], /still active on the GST portal/);
-const chtml = reportHtml({ ...ibase, builtAt: '2026-12-01T06:00:00.000Z', ewb: { overdue: 1, cancelled: 2, cancelledList: [{ voucher: 'SECRET-1', why: 'x' }] }, einv: { cancelled: 1 } });
-assert.ok(chtml.includes('>Cancelled<') && !chtml.includes('SECRET-1'), 'PDF: the count only');
-console.log('overview cancelled: ok');

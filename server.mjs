@@ -2053,10 +2053,6 @@ async function rpBuildIn() {
         // overdueList / missingList: what the counts are made of, for the screen only (the PDF and Excel keep the counts).
         R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, missing: r.missingCounts?.missing || 0, warnings: r.warnings || [],
           // On the GST portal but not in Tally (e-Way Bill only — the e-Invoice has no portal list): from the SAVED Check portal results, no portal call.
-          // Cancelled: the invoice or the document is cancelled (in Tally, or on the portal) — listed apart from "not dispatched".
-          cancelled: r.counts.cancelled || 0,
-          cancelledList: (r.docs || []).filter((d) => d.status === 'cancelled')
-            .map((d) => ({ voucher: d.voucher_number, date: d.voucher_date, party: d.party, doc: d.ref || d.id, why: d.cancel_note || (d.gsp_status === 'CNL' ? 'cancelled on the e-Way Bill portal' : '') })),
           notInTally: r.counts.notintally || 0,
           notInTallyList: (r.docs || []).filter((d) => d.portal?.state === 'not_in_tally' && ['open', 'overdue'].includes(d.status))
             .map((d) => ({ voucher: d.voucher_number, date: d.voucher_date, doc: d.ref || d.id, deadline: d.deadline, checkedAt: d.portal?.checked_at || null, status: d.status })),
