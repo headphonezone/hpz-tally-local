@@ -97,3 +97,22 @@ import { costBoe } from '../lib/costing.mjs';
   assert.equal(holdsAll([], sale), false);
 }
 console.log('fv-sale (sale only): ok');
+
+// --- which purchases have their sale (matchSales) ---
+import { matchSales } from '../lib/fvsale.mjs';
+{
+  const P = (date, ...l) => ({ date, lines: l.map(([item, qty]) => ({ item, qty })) });
+  const S = (date, ...l) => ({ date, items: l.map(([item, qty]) => ({ item, qty })) });
+  // One sale answering two purchases of different items (a later purchase is not left out because the sale was already used).
+  assert.deepEqual(matchSales([P('20260902', ['Eartip', 5]), P('20260902', ['Castor', 3])], [S('20260905', ['Eartip', 5], ['Castor', 3])]), [0, 0]);
+  // One BOE booked as two vouchers, the sale holds the sum of their quantities.
+  assert.deepEqual(matchSales([P('20261014', ['JA11', 460]), P('20261014', ['JA11', 140])], [S('20261020', ['JA11', 460], ['JA11', 140])]), [0, 0]);
+  // Two identical purchases need two sales: one sale does not answer both.
+  assert.deepEqual(matchSales([P('20261001', ['X', 10]), P('20261002', ['X', 10])], [S('20261005', ['X', 10])]), [-1, 0]);   // the nearer purchase gets it
+  // A sale dated before the purchase, a missing item, too small a quantity and a purchase without items do not count.
+  assert.deepEqual(matchSales([P('20261010', ['X', 1])], [S('20261009', ['X', 1])]), [-1]);
+  assert.deepEqual(matchSales([P('20261010', ['X', 1], ['Y', 1])], [S('20261011', ['X', 1])]), [-1]);
+  assert.deepEqual(matchSales([P('20261010', ['A900', 1], ['A900', 1])], [S('20261011', ['A900', 1])]), [-1]);
+  assert.deepEqual(matchSales([P('20261010')], [S('20261011', ['X', 1])]), [-1]);
+}
+console.log('fv-sale (matchSales): ok');
