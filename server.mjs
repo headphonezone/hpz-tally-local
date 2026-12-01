@@ -2050,12 +2050,12 @@ async function rpBuildIn() {
       const pdays = ov.lastWorkingDays(today, 2), pFrom = pdays[0], pTo = pdays.at(-1);
       let portalNote = '';
       try {
-        const plan = await gst.portalPlan(pFrom, pTo, { force: true, only: pdays });   // both days pulled fresh every report
+        const plan = await gst.portalPlan(pFrom, pTo, { refreshDaily: true, only: pdays });   // each day pulled again at most once a day
         if (plan.toFetch.length && !plan.gspConfigured) portalNote = 'The GST portal was not checked: TaxPro is not configured on this PC (TAXPRO_* in .env) — the saved portal results are used.';
         else {
           const have = new Set(days);
           const pr = await gst.portalCheck(pFrom, pTo, {
-            force: true, only: pdays,
+            refreshDaily: true, only: pdays,
             readDays: async (ds) => [...vouchers.filter((v) => ds.includes(v.date)), ...(await gst.readTally(ds.filter((d) => !have.has(d))))],
             onProgress: (m) => { rpCheckStop(); S.rpJob.message = 'E-Way Bill: ' + m; },
           });
