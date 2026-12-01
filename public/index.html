@@ -2366,24 +2366,19 @@ function gstRender(k) {
   ].filter(Boolean).join('<br>');
 }
 
-// Close needs a name and a reason; the reason is what makes a closed list auditable later.
+// Close asks ONE thing — who it was dispatched by / why it is closed; that is what makes a closed list auditable later.
 async function gstClose(k, r, btn) {
-  let remembered = ''; try { remembered = localStorage.getItem(GST_WHO) || ''; } catch {}
   const what = gs[k].sub === 'docs' ? `${GST[k].label} ${r.ref} (${r.voucher_number})` : `${r.voucher_number} (missing ${GST[k].label})`;
-  const who = prompt(`Close ${what}?\n\nClosed by (name):`, remembered);
-  if (who === null) return;
-  if (!who.trim()) return alert('A name is needed to record who closed it.');
-  try { localStorage.setItem(GST_WHO, who.trim()); } catch {}
-  const example = gs[k].sub === 'docs' ? 'dispatched by DTDC, customer pickup, hand delivery' : 'generated on portal, not required, cancelled';
+  const example = gs[k].sub === 'docs' ? 'Delhivery, DTDC, customer pickup, hand delivery' : 'generated on portal, not required, cancelled';
   let reason = '';
   while (!reason.trim()) {
-    reason = prompt(`Reason for closing ${what} (required)\n\ne.g. ${example}`, reason);
+    reason = prompt(`Close ${what}\n\nDispatched by / reason (required)\n\ne.g. ${example}`, reason);
     if (reason === null) return;
-    if (!reason.trim()) alert('A reason is needed to close it.');
+    if (!reason.trim()) alert('Say who it was dispatched by, or why it is closed.');
   }
   btn.disabled = true; btn.textContent = 'Saving…';
   const res = await fetch('/api/gst/close', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ kind: k, list: gs[k].sub, id: r.id, who: who.trim(), reason: reason.trim() }) });
+    body: JSON.stringify({ kind: k, list: gs[k].sub, id: r.id, reason: reason.trim() }) });
   const d = await res.json();
   if (!res.ok) { btn.disabled = false; btn.textContent = 'Close'; return alert(`Could not close it:\n\n${d.error}`); }
   if (d.already) alert('Someone had already closed it.');

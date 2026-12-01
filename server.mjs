@@ -1859,9 +1859,9 @@ async function handleGst(url, req, res) {
     const { kind, list, id, who, reason } = await readBody(req);
     const r = kindOf(kind) && S.gstReport[kind];
     if (!r) return json(res, 409, { error: 'press Fetch first' });
-    const name = String(who || '').trim().slice(0, 80), why = String(reason || '').trim().slice(0, 500);
-    if (!name) return json(res, 400, { error: 'a name is needed to record who closed it' });
-    if (!why) return json(res, 400, { error: 'a reason is needed to close it' });
+    // The screen asks one thing (dispatched by / reason); who pressed Close is no longer asked — an older client that still sends a name keeps working.
+    const name = String(who || '').trim().slice(0, 80) || 'HPZ app', why = String(reason || '').trim().slice(0, 500);
+    if (!why) return json(res, 400, { error: 'say who it was dispatched by, or why it is closed' });
     try {
       const out = await gst.close(r, list === 'missing' ? 'missing' : 'docs', String(id), name, why);
       return json(res, 200, { ...out, counts: r.counts, missingCounts: r.missingCounts });
