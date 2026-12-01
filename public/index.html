@@ -2536,8 +2536,6 @@ $('rp-excel').onclick = (ev) => {
   const P = R.packing;
   if (P?.people) {
     const sl = P.slots, n = (x) => x || 0;
-    sheets.push({ name: 'Pack + Pick', columns: ['Name', 'Role', ...sl, 'Packed', 'Picked', 'Total', 'Hours', 'Avg/Hr', 'Target'],
-      rows: P.people.map((p) => [p.name, p.role, ...sl.map((s) => n(p.pk[s]) + n(p.kk[s])), p.packed, p.picked, p.total, p.hours, p.avg == null ? '' : Math.round(p.avg * 10) / 10, p.target]) });
     sheets.push({ name: 'Packing', columns: ['Name', ...sl, 'Packed'], rows: P.people.filter((p) => p.packed).map((p) => [p.name, ...sl.map((s) => n(p.pk[s])), p.packed]) });
     sheets.push({ name: 'Picking', columns: ['Name', ...sl, 'Picked'], rows: P.people.filter((p) => p.picked).map((p) => [p.name, ...sl.map((s) => n(p.kk[s])), p.picked]) });
     sheets.push({ name: 'Cameras', columns: ['Camera', 'Floor', ...sl, 'Total'], rows: P.cameras.map((c) => [c.camera, c.floor || '', ...sl.map((s) => n(c.hours[s])), c.total]) });

@@ -100,7 +100,7 @@ const P = { label: 'Sat 28 Nov 2026', slots: ['Before 9:30', '09:30-10:30', '10:
 const ph = packingHtml(P);
 assert.ok(ph.includes('Picking &amp; Packing — Sat 28 Nov 2026') && ph.includes('Ponni') && ph.includes('Camera 8') && ph.includes('Live sheet: boom'));
 assert.ok(!ph.includes('Before 9:30') && ph.includes('09:30-10:30') && ph.includes('10:30-11:30'), 'an hour nobody worked is left out');
-assert.ok(ph.includes('color:#1e8449">55.0') && !ph.includes('color:#1e8449">10.0'), 'green only at/above target');
+assert.ok(!ph.includes('Packed + Picked'), 'the combined table is not in the report');
 assert.equal(packingHtml(null), '');
 assert.ok(reportHtml({ ...clear, packing: P }).includes('Camera scans per hour'));
 assert.deepEqual(attention({ ...clear, packing: { note: 'not set up' } }).notes, ['not set up']);
