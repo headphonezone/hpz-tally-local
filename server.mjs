@@ -2041,17 +2041,41 @@ async function rpBuildIn() {
     R.window = { from: days[0], to: days.at(-1), days };
 
     // 1) e-Way Bill and e-Invoice: how many are NOT CLOSED (open + overdue) among the documents of the last 7 days up to yesterday —
-    // Tally plus the dispatch log, no GST portal and no token. Only the counts are kept.
+    // Tally plus the dispatch log. For the e-Way Bill the GST portal is checked first for the 2 most recent working days (Sundays skipped:
+    // Check portal for them — at most a paid call for a day not pulled complete yet), the older days of the 7 use the saved portal results.
     await step('gst', 'E-Way Bill / E-Invoice: reading the last 7 days from Tally…', async () => {
       const y = rpShift(today, -1), weekFrom = rpShift(today, -7);
       const days = gst.isoDays(weekFrom, y);
       const vouchers = await gst.readTally(days, (d) => { rpCheckStop(); S.rpJob.message = `E-Way Bill / E-Invoice: reading Tally — day ${d} of ${days.length}…`; });
+      const pdays = ov.lastWorkingDays(today, 2), pFrom = pdays[0], pTo = pdays.at(-1);
+      let portalNote = '';
+      try {
+        const plan = await gst.portalPlan(pFrom, pTo, { refreshDaily: true, only: pdays });   // each day pulled again at most once a day
+        if (plan.toFetch.length && !plan.gspConfigured) portalNote = 'The GST portal was not checked: TaxPro is not configured on this PC (TAXPRO_* in .env) — the saved portal results are used.';
+        else {
+          const have = new Set(days);
+          const pr = await gst.portalCheck(pFrom, pTo, {
+            refreshDaily: true, only: pdays,
+            readDays: async (ds) => [...vouchers.filter((v) => ds.includes(v.date)), ...(await gst.readTally(ds.filter((d) => !have.has(d))))],
+            onProgress: (m) => { rpCheckStop(); S.rpJob.message = 'E-Way Bill: ' + m; },
+          });
+          R.portalCheck = { from: pFrom, to: pTo, paidCalls: pr.calls?.thisCheck ?? 0, bills: pr.bills };
+        }
+      } catch (err) {
+        if (rpStopped()) throw err;
+        portalNote = `The GST portal check failed (${err.message}) — the saved portal results are used.`;
+      }
       S.rpJob.message = 'E-Way Bill / E-Invoice: counting the ones not closed…';
       for (const kind of ['ewb', 'einv']) {
         rpCheckStop();
         const r = await gst.buildReport(kind, weekFrom, y, vouchers, ctx.company);
         // overdueList / missingList: what the counts are made of, for the screen only (the PDF and Excel keep the counts).
-        R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, missing: r.missingCounts?.missing || 0, warnings: r.warnings || [],
+        const row = (d) => ({ voucher: d.voucher_number, date: d.voucher_date, party: d.party, doc: d.ref || d.id, note: d.cancel_note || (d.gsp_status === 'CNL' ? 'cancelled on the e-Way Bill portal' : '') });
+        R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, missing: r.missingCounts?.missing || 0,
+          warnings: [...(r.warnings || []), ...(kind === 'ewb' && portalNote ? [portalNote] : [])],
+          // Cancelled on one side only (e-Way Bill: needs the portal data): on the portal but not in Tally, and the other way round.
+          portalCancelledOnly: kind === 'ewb' ? (r.docs || []).filter((d) => d.gsp_status === 'CNL' && !d.tally_cancelled).map(row) : [],
+          tallyCancelledOnly: kind === 'ewb' ? (r.docs || []).filter((d) => d.tally_cancelled && d.gsp_status && d.gsp_status !== 'CNL').map(row) : [],
           // On the GST portal but not in Tally (e-Way Bill only — the e-Invoice has no portal list): from the SAVED Check portal results, no portal call.
           notInTally: r.counts.notintally || 0,
           notInTallyList: (r.docs || []).filter((d) => d.portal?.state === 'not_in_tally' && ['open', 'overdue'].includes(d.status))
@@ -2182,6 +2206,7 @@ async function rpBuildIn() {
 
   R.partial = false;
   S.rpJob = { running: false, done: S.rpJob.done, total: 10, error: '', message: (rpStopped() ? `Stopped after ${Math.round((Date.now() - t0) / 1000)} s — what is below is only what had finished.` : `Report ready in ${Math.round((Date.now() - t0) / 1000)} s.`)
+    + (R.portalCheck ? ` GST portal checked for ${R.portalCheck.from} to ${R.portalCheck.to} (${R.portalCheck.paidCalls} paid call${R.portalCheck.paidCalls === 1 ? '' : 's'}).` : '')
     + (Object.keys(R.errors).length ? ` ${Object.keys(R.errors).length} part(s) could not be read — see the notes on the page.` : '') };
 }
 

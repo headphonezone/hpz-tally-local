@@ -169,3 +169,13 @@ assert.ok(pkPart.includes('color:#1e8449">40.0') && !pkPart.includes('color:#1e8
 assert.ok(!kkPart.includes('color:#1e8449'), 'picking target is 70: Ponni picked 70 over 2 hours = 35/h, not green');
 assert.ok(pkPart.indexOf('Ponni') < pkPart.indexOf('Rani'), 'sorted by most packed first');
 console.log('overview pack/pick split: ok');
+
+// e-Way Bill cancelled on one side only (portal vs Tally), under the E-Way Bill heading.
+const side = attention({ ...ibase, ewb: { overdue: 0,
+  portalCancelledOnly: [{ voucher: 'INV-1', date: '20261128', party: 'Ravi', doc: '1111', note: 'cancelled on the e-Way Bill portal' }],
+  tallyCancelledOnly: [{ voucher: 'HPZPL2627-221409', date: '2026-11-28', party: '', doc: '552113530148', note: 'invoice cancelled in Tally — this e-Way Bill is still active on the GST portal: cancel it there too' }, { voucher: 'INV-2', date: '2026-11-27', party: 'Anu', doc: '2222', note: 'e-Way Bill cancelled in Tally' }] } });
+assert.deepEqual(side.lines.map((l) => [l.section, l.label, l.n]), [['E-Way Bill', 'Cancelled on the portal, not cancelled in Tally', 1], ['E-Way Bill', 'Cancelled in Tally, not cancelled on the portal', 2]]);
+assert.deepEqual(side.lines[1].items.head, ['Invoice', 'Date', 'Party', 'e-Way Bill', 'Note']); assert.equal(side.lines[1].items.rows[0][0], 'HPZPL2627-221409');
+assert.deepEqual(attention({ ...ibase, ewb: { overdue: 0, portalCancelledOnly: [], tallyCancelledOnly: [] } }).lines, [], 'nothing on either side: no line');
+assert.ok(!attention({ ...ibase, einv: { overdue: 0, portalCancelledOnly: [{ voucher: 'x' }] } }).lines.length, 'e-Invoice has no portal side');
+console.log('overview cancel sides: ok');
