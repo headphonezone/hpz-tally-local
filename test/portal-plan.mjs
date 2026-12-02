@@ -15,4 +15,9 @@ assert.deepEqual((await portalPlan(D1, D3, { refreshDaily: true, only: [D2] })).
 assert.deepEqual((await portalPlan(D1, D3, { only: [D1, D3] })).toFetch, [D3]);
 saved = [];   // never pulled
 assert.deepEqual((await portalPlan(D1, D3, { refreshDaily: true, only: [D1, D3] })).toFetch, [D1, D3], 'never pulled: pulled');
+const { vanishedBills } = await import('../lib/gst.mjs');
+const had = [{ ewb_no: '1', gsp_status: 'ACT' }, { ewb_no: '2', gsp_status: 'ACT' }, { ewb_no: '3', gsp_status: 'CNL' }];
+assert.deepEqual(vanishedBills(had, [{ ewbNo: 1 }]).map((s) => s.ewb_no), ['2'], 'saved active, not listed now = cancelled; already-cancelled ones are left');
+assert.deepEqual(vanishedBills(had, []), [], 'an empty portal answer proves nothing');
+assert.deepEqual(vanishedBills(had, [{ ewbNo: '1' }, { ewbNo: '2' }]), []);
 console.log('portal-plan: ok');
