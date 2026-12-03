@@ -452,6 +452,7 @@
 <!-- Purchase Import: a Bill of Entry from the BOE Costing Portal, booked as an import Purchase voucher. -->
 <section id="tab-rp" hidden>
   <div id="rp-msg" class="msg"></div>
+  <div id="rp-mail" class="muted" style="font-size:12px;margin:0 0 8px"></div>
   <div id="rp-stale" class="msg warnbox"></div>
   <div class="bar">
     <button id="rp-build" class="primary">Generate report</button>
@@ -643,6 +644,10 @@ async function state() {
   $('busyby').style.display = other ? 'block' : 'none';
   $('busyby').textContent = other ? other + ' is running a Tally job right now. Tally takes one job at a time, so wait for it to finish.' : '';
   $('dot').className = 'dot ' + (s.tallyUp ? 'up' : 'down');
+  const rm = s.reportMail;
+  $('rp-mail').textContent = !rm?.enabled ? '' : 'Daily report mail (sent when Headphone Zone and Ferrari Video are both open): '
+    + (rm.running ? 'building and sending now…' : rm.doneToday ? `sent today${rm.incomplete ? ' (incomplete)' : ''} to ${rm.to.join(', ')}`
+      : rm.error ? `not sent yet — ${rm.error}` : rm.waiting || 'not sent yet today');
   $('tally').textContent = s.tallyUp ? 'Tally connected' : 'Tally unreachable on port 9000';
   // An update added settings this PC's .env does not have (the app cannot edit .env; see .env.example), or the self-update failed.
   const miss = s.selfUpdate?.envMissing || [], suErr = s.selfUpdate?.error || '';
