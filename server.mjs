@@ -7,6 +7,7 @@ import { appendFileSync, readFileSync, writeFileSync, renameSync, unlinkSync } f
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
+import { startSelfUpdate } from './lib/selfupdate.mjs';
 import { ping, activeCompany, loadedCompanies, listGodowns, listStockItemNames, addStockItemAliases, voucherNumbersOfType, importVouchers, importMasters, existingLedgers, allLedgerNamesByLower, creditNoteItems, readCreditNote, readSalesVouchersBatch, salesWithParty, readSaleFull } from './lib/tally.mjs';
 import * as fvsale from './lib/fvsale.mjs';
 import * as packing from './lib/packing.mjs';
@@ -2768,7 +2769,9 @@ async function asPdf(req, res, url) {
 
 // Every request: a read / Fetch of a Headphone Zone tab runs with Headphone Zone named in each Tally read, so Ferrari Video being in front
 // can never make its books look like HPZ's ("invoice not in Tally" for a voucher that is in Tally, 2026-11-30). Posting requests are not.
+let lastActivity = Date.now();   // the last request from a person (the page's own state polling does not count)
 async function handle(req, res, url) {
+  if (url.pathname !== '/api/state') lastActivity = Date.now();
   if (PIN_REQUESTS.has(`${req.method} ${url.pathname}`)) {
     const { name, error } = await hzPin();
     if (error) return json(res, 409, { error });
@@ -2823,6 +2826,7 @@ async function handleRequest(req, res, url) {
         gstJob: S.gstJob,
         gstReport: { ewb: gstSummary(S.gstReport.ewb), einv: gstSummary(S.gstReport.einv) },
         gstUsage: gst.gspUsage(),
+        selfUpdate: selfUpdate.status(),
         gstAuto,
         dispatchMail: { enabled: dm.enabled, time: dm.time, doneDate: dm.doneDate, lastSent: dm.lastSent, error: dm.error, attempts: dm.attempts },
         rpJob: S.rpJob,
@@ -2916,6 +2920,11 @@ async function handleRequest(req, res, url) {
     json(res, 500, { error: err.message });
   }
 }
+
+// Updates itself from GitHub's main branch (lib/selfupdate.mjs) — only when no job runs and nobody has used the app for a few minutes
+// (a restart empties the lists held in memory). SELF_UPDATE=off in .env switches it off.
+const IDLE_MS = Math.max(1, Number(process.env.SELF_UPDATE_IDLE_MIN) || 3) * 60e3;
+const selfUpdate = startSelfUpdate({ isIdle: () => !tallyBusy() && !S.rpJob?.running && Date.now() - lastActivity > IDLE_MS, log: (m) => console.log(m) });
 
 server.listen(PORT, HOST, () => {
   console.log(`HPZ Tally app (Material Out + Stock Journal + Credit Note)  ->  http://${onNetwork ? HOST : 'localhost'}:${PORT}`);
