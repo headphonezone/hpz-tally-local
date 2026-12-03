@@ -2075,7 +2075,7 @@ async function rpBuildIn() {
         R[kind] = { from: weekFrom, to: y, notClosed: r.counts.pending, overdue: r.counts.overdue, missing: r.missingCounts?.missing || 0,
           warnings: [...(r.warnings || []), ...(kind === 'ewb' && portalNote ? [portalNote] : [])],
           // Cancelled on one side only (e-Way Bill: needs the portal data): on the portal but not in Tally, and the other way round.
-          portalCancelledOnly: kind === 'ewb' ? (r.docs || []).filter((d) => d.gsp_status === 'CNL' && !d.tally_cancelled).map(row) : [],
+          portalCancelledOnly: kind === 'ewb' ? gst.portalCancelledOnly(r.docs).map(row) : [],
           tallyCancelledOnly: kind === 'ewb' ? (r.docs || []).filter((d) => d.tally_cancelled && d.gsp_status && d.gsp_status !== 'CNL').map(row) : [],
           // On the GST portal but not in Tally (e-Way Bill only — the e-Invoice has no portal list): from the SAVED Check portal results, no portal call.
           notInTally: r.counts.notintally || 0,
