@@ -2671,14 +2671,18 @@ document.querySelectorAll('#tab-pi .subtab').forEach((t) => t.onclick = () => {
 
 // Company: every company loaded in Tally, the open one marked. The app always works in the company OPEN
 // in Tally, so picking another one only says "switch Tally to it first" — it never redirects a posting.
-let piCompanies = [], piOpen = null;
+let piCompanies = [], piOpen = null, piCompSig = '', piRenderedLocked = null;
 function piOnState(s) {
   piOpen = s.openCompany || null;
   piCompanies = s.companies?.length ? s.companies : (piOpen ? [piOpen] : []);
-  const sel = $('pi-company'), keep = sel.value;
-  sel.innerHTML = piCompanies.length
-    ? piCompanies.map((c) => `<option value="${esc(c)}">${esc(c)}${c === piOpen ? '  — open in Tally' : ''}</option>`).join('')
-    : '<option value="">(no company loaded in Tally)</option>';
+  // This runs on every state poll (every 1.5 s): the company list is rebuilt only when it changed, so an open drop-down is not closed under the user.
+  const sel = $('pi-company'), keep = sel.value, sig = piCompanies.join('|') + '||' + piOpen;
+  if (sig !== piCompSig) {
+    piCompSig = sig;
+    sel.innerHTML = piCompanies.length
+      ? piCompanies.map((c) => `<option value="${esc(c)}">${esc(c)}${c === piOpen ? '  — open in Tally' : ''}</option>`).join('')
+      : '<option value="">(no company loaded in Tally)</option>';
+  }
   sel.value = piCompanies.includes(keep) ? keep : (piOpen || piCompanies[0] || '');
   $('pi-open').textContent = piOpen || (s.tallyUp ? 'no company open' : 'Tally not running');
   $('pi-open-dot').className = 'dot ' + (piOpen ? 'up' : 'down');
@@ -2694,7 +2698,9 @@ function piCompanyCheck() {
   warn.style.display = notes.length ? 'block' : 'none';
   warn.innerHTML = notes.join('<br>');
   $('pi-go').disabled = !piOpen || mismatch;
-  if (piData) piRender();
+  // The result below is drawn again only when it would look different (the "Tally now has another company open" notice appears or goes).
+  // Drawing it on every poll threw the page back to the top and emptied the ledger name being typed (2026-12-03).
+  if (piData && (!openCompany || openCompany !== piData.company || $('pi-company').value !== piData.company) !== piRenderedLocked) piRender();
 }
 $('pi-company').onchange = piCompanyCheck;
 
@@ -2723,6 +2729,7 @@ function piRender() {
   const curNote = !d.currency?.sym ? '<span class="bad">currency unknown</span>'
     : `${esc(d.currency.code)} — ${d.currency.from ? `as on ${esc(d.currency.from)}` : 'assumed'}`;
   const locked = !openCompany || openCompany !== d.company || $('pi-company').value !== d.company;
+  piRenderedLocked = locked;
   const problems = d.problems.length ? `<div class="problem bad"><b>Cannot post yet:</b><ul>${d.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const warnings = d.warnings.length ? `<div class="problem warn"><ul>${d.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const stale = locked ? `<div class="msg warnbox" style="display:block">Looked up in <b>${esc(d.company)}</b>, but Tally now has <b>${esc(openCompany || 'no company')}</b> open — press Fetch again.</div>` : '';
