@@ -132,3 +132,15 @@ import { explainUnsold } from '../lib/fvsale.mjs';
   assert.deepEqual(m.diffs, ['A900: bought 2, sale has 1', 'C: not on the sale']);
 }
 console.log('fv-sale (explainUnsold): ok');
+
+// The buyer's (Headphone Zone's) address from its ledger goes on the sale as Buyer and Consignee address; without it, nothing is sent.
+{
+  const T = { ...template, partyInfo: { address: ['63/18 1st Main Road', 'Gandhi Nagar Adyar Chennai'], pincode: '600020', mailingName: 'Headphone Zone Private Limited' } };
+  const s = computeSale([{ item: 'A', qty: 1, rate: 100 }], T);
+  const v1 = buildSaleVoucher({ template: T, number: 'FVC/26-27/0200', date: '20261203', sale: s });
+  assert.deepEqual(v1.address, T.partyInfo.address); assert.deepEqual(v1.basicbuyeraddress, T.partyInfo.address);
+  assert.equal(v1.partypincode, '600020'); assert.equal(v1.consigneepincode, '600020');
+  const v2 = buildSaleVoucher({ template, number: 'FVC/26-27/0200', date: '20261203', sale: s });
+  for (const k of ['address', 'basicbuyeraddress', 'partypincode', 'consigneepincode']) assert.ok(!(k in v2), `${k} left out when unknown`);
+}
+console.log('fv-sale (buyer address): ok');

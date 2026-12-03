@@ -37,3 +37,14 @@ const ok = prep('U$', 'USD'); ok.lines[0].tally[0].item = 'Chord - 莫乔';
 assert.doesNotThrow(() => buildPurchaseVoucher(ok));
 
 console.log('purchase currency: all checks passed');
+
+// Party details (the supplier's address from its ledger) and the Buyer (Bill to) block (the company's own address) are sent when known — an imported
+// voucher carries only what it is sent — and left out when not.
+const addr = { address: ['Room 211, Building A4', 'Shenzhen,', 'China 518103'], mailingName: 'Shenzhen Shuoer Technology COW LTD', pincode: '518103' };
+const buyer = { name: 'Ferrari Video Chennai', address: ['63/18, Dev Apartment, Ist Main Road,', 'Chennai - 600 020.'], pin: '600020' };
+const withAddr = buildPurchaseVoucher(prep('U$', 'USD', { partyInfo: addr, template: { ...prep('U$', 'USD').template, buyer } }));
+assert.deepEqual(withAddr.address, addr.address); assert.equal(withAddr.partymailingname, addr.mailingName); assert.equal(withAddr.partypincode, '518103');
+assert.deepEqual(withAddr.basicbuyeraddress, buyer.address); assert.equal(withAddr.consigneepincode, '600020');
+const without = buildPurchaseVoucher(prep('U$', 'USD'));
+for (const k of ['address', 'partymailingname', 'partypincode', 'basicbuyeraddress', 'consigneepincode']) assert.ok(!(k in without), `${k} is left out when unknown`);
+console.log('purchase party/buyer address: ok');
