@@ -36,7 +36,8 @@ import * as sj from './lib/stockjournal.mjs';
 import * as store from './lib/sjstore.mjs';
 import * as rms from './lib/rms.mjs';
 import { gstView, cnView, miView, moView } from './lib/exportview.mjs';
-import { S, runAs, anyUser, jobOwner, currentUser, pruneIdle } from './lib/userstate.mjs';
+import { S, runAs, anyUser, allSlots, jobOwner, currentUser, pruneIdle } from './lib/userstate.mjs';
+import { createReportMail } from './lib/reportmail.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 7654);
@@ -2828,6 +2829,7 @@ async function handleRequest(req, res, url) {
         gstUsage: gst.gspUsage(),
         selfUpdate: selfUpdate.status(),
         gstAuto,
+        reportMail: reportMail.status(),
         dispatchMail: { enabled: dm.enabled, time: dm.time, doneDate: dm.doneDate, lastSent: dm.lastSent, error: dm.error, attempts: dm.attempts },
         rpJob: S.rpJob,
         rpReport: S.rpReport && { builtAt: S.rpReport.builtAt, company: S.rpReport.company, from: S.rpReport.from, to: S.rpReport.to, partial: S.rpReport.partial },
@@ -2921,10 +2923,39 @@ async function handleRequest(req, res, url) {
   }
 }
 
+// The Generate Report PDF, mailed once a day as soon as Headphone Zone AND Ferrari Video are both open in Tally (lib/reportmail.mjs; off unless
+// REPORT_MAIL=on). Runs outside any request, so it works in the 'system' slot and never replaces a report a person is looking at.
+const reportMail = createReportMail({
+  stateFile: join(HERE, 'data', 'report-mail.json'),
+  today: gst.istToday,
+  isBusy: () => tallyBusy() || anyUser((s) => s.rpJob?.running),
+  readCompanies: async () => ((await ping()) ? loadedCompanies() : null),
+  build: async (companies) => {
+    lastSeen = { ...lastSeen, tallyUp: true, companies };   // the report finds Ferrari Video here; with no page open nobody else refreshes it
+    S.pgReport = allSlots().map((s) => s.pgReport).filter((g) => g?.builtAt).sort((a, b) => String(a.builtAt).localeCompare(String(b.builtAt))).at(-1) || null;
+    S.rpReport = null; S.rpJob = null;
+    try { await rpBuild(); }
+    catch (err) { rpBusy = false; S.rpJob = { running: false, done: 0, total: 10, message: '', error: err.message }; throw err; }
+    if (S.rpJob?.error || !S.rpReport) throw new Error(S.rpJob?.error || 'the report was not built');
+    return S.rpReport;
+  },
+  attentionOf: ov.attention,
+  makePdf: async (R, day) => {
+    const out = join(HERE, 'data', `report_mail_${day}.pdf`);
+    try { unlinkSync(out); } catch { /* none yet: an older try's file must never be mailed as this one */ }
+    return dmail.buildPdf(ov.reportHtml(R), out, new Date());
+  },
+  send: ({ to, subject, text, pdfPath, day }) => dmail.sendPlain({ to, subject, text, pdfPath, filename: `report-${day}.pdf` }),
+  sendFailure: ({ to, day, reason }) => dmail.sendPlain({ to, subject: `HPZ Tally Report - ${day} - NOT SENT`,
+    text: `Hi,\n\nThe report for ${day} could not be made or sent: ${reason}\n\nThe app keeps trying every 30 minutes. Please check Tally and the app on the server PC.\n` }),
+  log: (m) => console.log(m),
+});
+setInterval(() => { reportMail.tick().catch((e) => console.log(`Report mail: ${e.message}`)); }, 60e3);
+
 // Updates itself from GitHub's main branch (lib/selfupdate.mjs) — only when no job runs and nobody has used the app for a few minutes
 // (a restart empties the lists held in memory). SELF_UPDATE=off in .env switches it off.
 const IDLE_MS = Math.max(1, Number(process.env.SELF_UPDATE_IDLE_MIN) || 3) * 60e3;
-const selfUpdate = startSelfUpdate({ isIdle: () => !tallyBusy() && !S.rpJob?.running && Date.now() - lastActivity > IDLE_MS, log: (m) => console.log(m) });
+const selfUpdate = startSelfUpdate({ isIdle: () => !tallyBusy() && !anyUser((s) => s.rpJob?.running) && !reportMail.status().running && Date.now() - lastActivity > IDLE_MS, log: (m) => console.log(m) });
 
 server.listen(PORT, HOST, () => {
   console.log(`HPZ Tally app (Material Out + Stock Journal + Credit Note)  ->  http://${onNetwork ? HOST : 'localhost'}:${PORT}`);
