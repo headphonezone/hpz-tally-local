@@ -1,7 +1,7 @@
 // Self-update against real temporary git repos (a "GitHub" bare repo, a developer clone, a PC clone).   node test/selfupdate.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { envKeys, newEnvKeys, startSelfUpdate, RESTART_CODE } from '../lib/selfupdate.mjs';
@@ -72,7 +72,15 @@ await su.check(); await sleep(1700);
 assert.equal(g(pc, 'rev-parse', 'HEAD'), g(dev, 'rev-parse', 'HEAD'));
 assert.equal(exitCodes.length, 2);
 
-// 5) off switch
+// 5) token mode (the app runs as a service account): git's global config is replaced by an empty one and updates still work
+g(dev, 'commit', '-q', '--allow-empty', '-m', 'three'); g(dev, 'push', '-q', 'origin', 'main');
+const tok = startSelfUpdate({ root: pc, isIdle: () => true, log: () => {}, restart: (c) => exitCodes.push(c), env: { SELF_UPDATE: 'on', SELF_UPDATE_TOKEN: 'ghp_test', SELF_UPDATE_MIN: '999' } });
+await tok.check(); await sleep(1700);
+assert.equal(g(pc, 'rev-parse', 'HEAD'), g(dev, 'rev-parse', 'HEAD')); assert.equal(exitCodes.length, 3);
+assert.ok(existsSync(join(pc, 'data', 'selfupdate-gitconfig')));
+assert.ok(!JSON.stringify(tok.status()).includes('ghp_test'), 'the token never appears in the status');
+
+// 6) off switch
 const off = startSelfUpdate({ root: pc, isIdle: () => true, log: () => {}, env: { SELF_UPDATE: 'off' } });
 assert.equal(off.status().enabled, false);
 console.log('selfupdate: ok');
