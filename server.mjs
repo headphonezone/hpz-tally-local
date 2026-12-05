@@ -38,6 +38,7 @@ import * as rms from './lib/rms.mjs';
 import { gstView, cnView, miView, moView } from './lib/exportview.mjs';
 import { S, runAs, anyUser, allSlots, jobOwner, currentUser, pruneIdle } from './lib/userstate.mjs';
 import { createReportMail } from './lib/reportmail.mjs';
+import * as fvclose from './lib/fvclose.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 7654);
@@ -2163,8 +2164,13 @@ async function rpBuildIn() {
     if (!fv) { R.fvSales = { unsold: null, note: 'Ferrari Video is not open in Tally, so the sales transfer to HPZ was not checked.' }; return; }
     const r = await withCompany(fv, () => fvsale.boesWithoutSale(from, today));
     // Two kinds: no sale made to HPZ for the BOE at all, and a sale that was made but whose items/quantities differ from the purchase.
-    R.fvSales = { company: fv, checked: r.checked, unsold: r.unsold.length,
-      noSale: r.unsold.filter((u) => u.kind === 'nosale').length, mismatch: r.unsold.filter((u) => u.kind === 'mismatch').length, list: r.unsold };
+    const list = r.unsold.map((u) => ({ ...u, key: fvclose.keyOf(fv, u.number, u.date) }));
+    let res = { company: fv, checked: r.checked, unsold: list.length,
+      noSale: list.filter((u) => u.kind === 'nosale').length, mismatch: list.filter((u) => u.kind === 'mismatch').length, list };
+    // Cases someone closed (with a remark) are left out for good.
+    try { res = fvclose.withoutClosed(res, await fvclose.readClosed(fv)); }
+    catch (err) { res.note = `Closed cases could not be read, so all cases are listed: ${err.message}`; }
+    R.fvSales = res;
   });
 
   // 9) Picking & Packing of the last working day (yesterday; Saturday when that is a Sunday), from the Packing dashboard: the Combined
@@ -2187,10 +2193,14 @@ async function rpBuildIn() {
     }
   });
 
-  // 11) Service Godown: units of RMS's Godown Dashboard (Chennai Service Godown) that have been there more than 10 days — a count.
+  // 11) Service Godown: units of RMS's Godown Dashboard (Chennai Service Godown) that have been there more than 10, 20 and 30 days — counts.
   await step('serviceGodown', 'Service Godown: reading RMS…', async () => {
     if (!rms.configured()) { R.serviceGodown = { note: 'RMS is not configured (RMS_API_URL / RMS_AGENT_SECRET in .env), so the Service Godown was not read.' }; return; }
-    try { R.serviceGodown = await rpRace(rms.serviceGodownAging(10)); }
+    try {
+      // Over 10 days (the list), and the counts over 20 and over 30 days.
+      const [d10, d20, d30] = await rpRace(Promise.all([rms.serviceGodownAging(10), rms.serviceGodownAging(20), rms.serviceGodownAging(30)]));
+      R.serviceGodown = { ...d10, over20: d20.over_threshold, over30: d30.over_threshold };
+    }
     catch (err) {
       if (err.status === 404) throw new Error('RMS has no service-godown link yet — the RMS update (RMS pull request #10) has to be merged and deployed first');
       throw err;
@@ -2224,7 +2234,20 @@ async function handleReport(url, req, res) {
     return json(res, 202, { started: true });
   }
   if (p === '/stop' && req.method === 'POST') { S.rpStopAsked = true; return json(res, 200, { ok: true }); }
-  if (p === '/report') return json(res, 200, S.rpReport ? { ...S.rpReport, attention: ov.attention(S.rpReport), packingHtml: ov.packingHtml(S.rpReport.packing), rmsHourlyHtml: ov.rmsHourlyHtml(S.rpReport.rmsHourly) } : null);
+  // Close one "No Sales Transfer Made to HPZ" case with a remark: it is saved for everyone and drops out of this report and every later one.
+  if (p === '/fv-close' && req.method === 'POST') {
+    const { key, remark } = await readBody(req);
+    if (S.rpJob?.running) return json(res, 409, { error: 'the report is still being generated — close cases when it has finished' });
+    const fv = S.rpReport?.fvSales, item = fv?.list?.find((x) => x.key === key);
+    if (!item) return json(res, 409, { error: 'that case is not in the report on screen — generate the report again' });
+    if (!String(remark || '').trim()) return json(res, 400, { error: 'write a remark: why is this case closed?' });
+    try {
+      const out = await fvclose.closeCase({ company: fv.company, number: item.number, date: item.date, boe: item.boe, who: currentUser(), note: remark });
+      S.rpReport = { ...S.rpReport, fvSales: fvclose.withoutClosed(fv, new Map([[key, true]])) };
+      return json(res, 200, out);
+    } catch (err) { return json(res, err.status || 502, { error: err.message }); }
+  }
+  if (p === '/report') return json(res, 200, S.rpReport ? { ...S.rpReport, attention: ov.attention(S.rpReport), sections: ov.sections(S.rpReport), packingHtml: ov.packingHtml(S.rpReport.packing), rmsHourlyHtml: ov.rmsHourlyHtml(S.rpReport.rmsHourly) } : null);
   // The same report as a PDF: its HTML (lib/overview.mjs) printed by headless Edge/Chrome, like the daily dispatch mail.
   if (p === '/pdf') {
     const R = S.rpReport;
