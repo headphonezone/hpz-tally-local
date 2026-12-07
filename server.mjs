@@ -286,9 +286,9 @@ async function sjAnnotateBatches(batches, { fresh = false } = {}) {
       // "Unboxed - ..." item, so it would be "Unboxed - Unboxed - ..."), it cannot be posted as it stands.
       // (An item that is already an "Unboxed - ..." item moves as itself — sj.destName adds no second prefix.)
       if (g.unboxed && ef.ok && !sj.isUnboxedName(ef.item) && !items.byNorm.has(wsNorm(`Unboxed - ${ef.item}`)) && !sj.unboxedLoose(items.unboxed, `Unboxed - ${ef.item}`)) { e.nameOk = false; e.nameNote = `no "Unboxed - " item for this name in Tally — choose the base item with ✎`; }
-      const r = sjInTally(journals, e, movementRoute(g)?.toGodown || g.to_godown);
+      const r = sjInTally(journals, e, g.to_godown || movementRoute(g)?.toGodown);
       e.inTally = r.found; e.refOnly = r.refOnly;
-      e._into = movementRoute(g)?.toGodown || g.to_godown;
+      e._into = g.to_godown || movementRoute(g)?.toGodown;
     }
     sjClaimByRef(batches, journals);
     return { checked: true };
@@ -314,16 +314,12 @@ setInterval(sjWarm, 20 * 60e3).unref();
 // Where a Movement of Stock group posts: the route RMS sends with it (repaired units and WCID
 // replacements included), or — from an RMS that sends none — the fixed Service Godown routes. Null
 // when neither knows the condition: nothing is posted for it.
-// The three replacement conditions have a fixed route of their own (sj.replacementRoute), whatever RMS sends.
 function movementRoute(g) {
-  let route = null;
   if (g.from_godown && g.to_godown) {
-    route = { fromGodown: g.from_godown, toGodown: g.to_godown, unboxed: Boolean(g.to_unboxed), fromUnboxed: Boolean(g.from_unboxed) };
-  } else {
-    const r = sj.MOVEMENT_ROUTE[g.condition];
-    if (r) route = { fromGodown: sj.MOVEMENT_FROM, toGodown: r.toGodown, unboxed: r.unboxed, fromUnboxed: false };
+    return { fromGodown: g.from_godown, toGodown: g.to_godown, unboxed: Boolean(g.to_unboxed), fromUnboxed: Boolean(g.from_unboxed) };
   }
-  return sj.replacementRoute(g.condition, route) || route;
+  const r = sj.MOVEMENT_ROUTE[g.condition];
+  return r ? { fromGodown: sj.MOVEMENT_FROM, toGodown: r.toGodown, unboxed: r.unboxed, fromUnboxed: false } : null;
 }
 
 // RMS write-back for a journal posted from a Movement of Stock batch: stamps that condition of the
