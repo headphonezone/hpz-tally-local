@@ -38,11 +38,20 @@ assert.ok(reportHtml({ ...base, serviceGodown: { threshold_days: 10, over_thresh
 // An older result without the 20/30 counts shows only the 10-day line.
 assert.equal(sections({ ...base, serviceGodown: { threshold_days: 10, over_threshold: 2, units } }).length, 1);
 
-// The Close button: only the HPZ cases carry keys for it.
+// The Close button: the HPZ cases carry keys for it.
 const fvList = [{ number: 'P1', date: '20261101', boe: '123456', kind: 'nosale', key: 'FV|P1|20261101' }, { number: 'P2', date: '20261102', boe: '654321', kind: 'mismatch', closest: 'S9', diffs: ['x'], key: 'FV|P2|20261102' }];
 const fvLines = sections({ ...base, fvSales: { unsold: 2, noSale: 1, mismatch: 1, list: fvList } });
 assert.deepEqual(fvLines.map((l) => l.items.closeKeys), [['FV|P1|20261101'], ['FV|P2|20261102']]);
-assert.ok(!sections({ ...base, ewb: { overdue: 1, missing: 0, overdueList: [{ voucher: 'a' }] } })[0].items.closeKeys);
+assert.ok(!sections({ ...base, sales: { missing: 1, errors: [], list: [{ invoice: 'a', order: '', date: '', customer: '' }] } })[0].items.closeKeys, 'Missing Sales has no Close');
+
+// e-Way Bill / e-Invoice lines carry Close keys too (not-dispatched documents and invoices with no document), saying which kind they close.
+const g = sections({ ...base, ewb: { overdue: 1, missing: 1, overdueList: [{ key: 'EWB1', voucher: 'V1' }], missingList: [{ key: 'G1', voucher: 'V2' }] },
+  einv: { overdue: 1, missing: 1, overdueList: [{ key: 'IRN1', voucher: 'V3' }], missingList: [{ key: 'G2', voucher: 'V4' }] } });
+assert.deepEqual(g.map((l) => [l.section, l.items.closeAs, l.items.closeKeys]), [
+  ['E-Way Bill', 'ewb:docs', ['EWB1']], ['Missing E-Way Bill', 'ewb:missing', ['G1']], ['E-Invoice', 'einv:docs', ['IRN1']], ['Missing E-Invoice', 'einv:missing', ['G2']]]);
+assert.equal(fvLines[0].items.closeAs, 'fv');
+// The other e-Way Bill lines (not in Tally, cancelled on one side) have nothing to close.
+assert.ok(!sections({ ...base, ewb: { overdue: 0, notInTally: 1, notInTallyList: [{ voucher: 'v' }] } }).find((l) => l.label.startsWith('Not in Tally')).items.closeKeys);
 
 // --- fvclose ---
 const fv = { company: 'FV Co', unsold: 2, noSale: 1, mismatch: 1, list: fvList };

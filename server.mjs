@@ -2083,8 +2083,9 @@ async function rpBuildIn() {
           notInTally: r.counts.notintally || 0,
           notInTallyList: (r.docs || []).filter((d) => d.portal?.state === 'not_in_tally' && ['open', 'overdue'].includes(d.status))
             .map((d) => ({ voucher: d.voucher_number, date: d.voucher_date, doc: d.ref || d.id, deadline: d.deadline, checkedAt: d.portal?.checked_at || null, status: d.status })),
-          overdueList: (r.docs || []).filter((d) => d.status === 'overdue').map((d) => ({ voucher: d.voucher_number, date: d.voucher_date, party: d.party, doc: d.ref || d.id, deadline: d.deadline })),
-          missingList: (r.missing || []).filter((m) => m.status === 'missing').map((m) => ({ voucher: m.voucher_number, date: m.voucher_date, party: m.party, value: m.value, reason: m.reason })) };
+          // key / doc_no / guid: what Close on the screen needs to write the same log row the e-Way Bill / e-Invoice tab writes.
+          overdueList: (r.docs || []).filter((d) => d.status === 'overdue').map((d) => ({ key: d.id, doc_no: d.doc_no, voucher: d.voucher_number, date: d.voucher_date, party: d.party, doc: d.ref || d.id, deadline: d.deadline })),
+          missingList: (r.missing || []).filter((m) => m.status === 'missing').map((m) => ({ key: m.guid, guid: m.guid, voucher: m.voucher_number, date: m.voucher_date, party: m.party, value: m.value, reason: m.reason })) };
       }
     });
 
@@ -2244,6 +2245,24 @@ async function handleReport(url, req, res) {
     try {
       const out = await fvclose.closeCase({ company: fv.company, number: item.number, date: item.date, boe: item.boe, who: currentUser(), note: remark });
       S.rpReport = { ...S.rpReport, fvSales: fvclose.withoutClosed(fv, new Map([[key, true]])) };
+      return json(res, 200, out);
+    } catch (err) { return json(res, err.status || 502, { error: err.message }); }
+  }
+  // Close one e-Way Bill / e-Invoice case from the report (the same Supabase log the tab writes: "dispatched by / reason" for a not-dispatched
+  // document, the reason for an invoice that has none). It drops out of this report at once and is closed on the tab and in the 9am mail too.
+  if (p === '/gst-close' && req.method === 'POST') {
+    const { kind, list, key, remark } = await readBody(req);
+    if (S.rpJob?.running) return json(res, 409, { error: 'the report is still being generated — close cases when it has finished' });
+    const r = (kind === 'ewb' || kind === 'einv') && S.rpReport?.[kind], isMissing = list === 'missing';
+    const item = r && (isMissing ? r.missingList : r.overdueList)?.find((x) => x.key === key);
+    if (!item) return json(res, 409, { error: 'that case is not in the report on screen — generate the report again' });
+    const why = String(remark || '').trim().slice(0, 500);
+    if (!why) return json(res, 400, { error: 'say who it was dispatched by, or why it is closed' });
+    try {
+      const out = await gst.closeRow(kind, isMissing ? 'missing' : 'docs', { guid: item.guid, doc_no: item.doc_no, voucher_number: item.voucher }, currentUser(), why);
+      const rest = (isMissing ? r.missingList : r.overdueList).filter((x) => x.key !== key);
+      S.rpReport = { ...S.rpReport, [kind]: isMissing ? { ...r, missingList: rest, missing: Math.max(0, (r.missing || 0) - 1) }
+        : { ...r, overdueList: rest, overdue: Math.max(0, (r.overdue || 0) - 1), notClosed: Math.max(0, (r.notClosed || 0) - 1) } };
       return json(res, 200, out);
     } catch (err) { return json(res, err.status || 502, { error: err.message }); }
   }
