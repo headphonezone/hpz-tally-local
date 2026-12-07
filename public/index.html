@@ -2491,22 +2491,29 @@ function rpItems(it) {
   if (!it?.rows?.length) return '';
   const n = it.rows.length + (it.more || 0);
   const ck = it.closeKeys;   // cases that can be closed with a remark (No Sales Transfer Made to HPZ): a Close button on each row
+  const as = it.closeAs;
   return '<details style="margin-top:4px"><summary class="muted" style="cursor:pointer;font-size:12px">Show the ' + (n === 1 ? 'item' : n + ' items') + '</summary>'
     + '<div style="overflow-x:auto;max-height:360px;margin-top:6px"><table style="font-size:12px"><thead><tr>' + it.head.map((h) => '<th>' + esc(h) + '</th>').join('') + (ck ? '<th></th>' : '') + '</tr></thead><tbody>'
-    + it.rows.map((r, i) => '<tr>' + r.map((c) => '<td>' + esc(c) + '</td>').join('') + (ck ? '<td><button class="rp-fvclose" data-key="' + esc(ck[i]) + '">Close</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>'
+    + it.rows.map((r, i) => '<tr>' + r.map((c) => '<td>' + esc(c) + '</td>').join('') + (ck ? '<td><button class="rp-fvclose" data-as="' + esc(as) + '" data-key="' + esc(ck[i]) + '">Close</button></td>' : '') + '</tr>').join('') + '</tbody></table></div>'
     + (it.more ? '<p class="muted" style="font-size:12px;margin:4px 0">… and ' + it.more + ' more (the count above is the full number).</p>' : '') + '</details>';
 }
-// Close one case of "No Sales Transfer Made to HPZ": a remark is required; the case is saved as closed for everyone and never listed again.
+// Close one case from the report, with a required remark: a "No Sales Transfer Made to HPZ" case (saved as closed for everyone, never listed again),
+// or an e-Way Bill / e-Invoice case (the same log the e-Way Bill / e-Invoice tab writes: closed there and in the 9am mail too).
 async function rpFvClose(btn) {
+  const [kind, list] = (btn.dataset.as || 'fv').split(':');   // 'fv' | 'ewb:docs' | 'ewb:missing' | 'einv:docs' | 'einv:missing'
+  const ask = kind === 'fv' ? 'Remark (required) - why is no sale to Headphone Zone needed?'
+    : list === 'docs' ? 'Dispatched by / reason (required)\n\ne.g. Delhivery, DTDC, customer pickup, hand delivery' : 'Reason (required)\n\ne.g. generated on portal, not required, cancelled';
   let remark = '';
   const row = btn.closest('tr'), what = row ? [...row.cells].slice(0, 3).map((c) => c.textContent).filter(Boolean).join(' · ') : '';
   while (!remark.trim()) {
-    remark = prompt('Close this case: ' + what + '\n\nRemark (required) - why is no sale to Headphone Zone needed?', remark);
+    remark = prompt('Close this case: ' + what + '\n\n' + ask, remark);
     if (remark === null) return;
     if (!remark.trim()) alert('Write a remark: why is this case closed?');
   }
   btn.disabled = true; btn.textContent = 'Saving…';
-  const res = await fetch('/api/rp/fv-close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: btn.dataset.key, remark: remark.trim() }) });
+  const res = kind === 'fv'
+    ? await fetch('/api/rp/fv-close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: btn.dataset.key, remark: remark.trim() }) })
+    : await fetch('/api/rp/gst-close', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind, list, key: btn.dataset.key, remark: remark.trim() }) });
   const d = await res.json().catch(() => ({}));
   if (!res.ok) { btn.disabled = false; btn.textContent = 'Close'; return alert('Could not close it:\n\n' + (d.error || res.status)); }
   if (d.already) alert('Someone had already closed it.');
