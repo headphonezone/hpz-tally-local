@@ -6,9 +6,9 @@ const X = 'KZ - Castor - Pro - Black - In-Ear Headphone';
 // Replacement from Chennai: Chennai -> Def, the plain product, whatever RMS sent.
 assert.deepEqual(replacementRoute('Replacement from Chennai', { fromGodown: 'Service Godown', toGodown: 'Def', unboxed: true, fromUnboxed: true }),
   { fromGodown: 'Chennai Wh -Good', toGodown: 'Def', unboxed: false, fromUnboxed: false });
-// Replacement from Chennai (unboxed): Chennai -> Def, "Unboxed - <item>" on both lines.
+// Replacement from Chennai (unboxed): Chennai -> Def, "Unboxed - <item>" taken out of Chennai, the plain item received into Def.
 for (const c of ['Replacement from Chennai (unboxed)', 'Replacement from Chennai (Unboxed)', ' replacement  from chennai ( UNBOXED ) ']) {
-  assert.deepEqual(replacementRoute(c), { fromGodown: 'Chennai Wh -Good', toGodown: 'Def', unboxed: true, fromUnboxed: true }, c);
+  assert.deepEqual(replacementRoute(c), { fromGodown: 'Chennai Wh -Good', toGodown: 'Def', unboxed: false, fromUnboxed: true }, c);
 }
 // Replacement from Service: Service Godown -> Def; the unboxed sides stay as RMS sends them.
 assert.deepEqual(replacementRoute('Replacement from Service', { fromGodown: 'Chennai Wh -Good', toGodown: 'Chennai Wh -Good', unboxed: false, fromUnboxed: false }),
@@ -18,13 +18,13 @@ assert.deepEqual(replacementRoute('Replacement from Service', { unboxed: true, f
 // Anything else is left to RMS's route.
 for (const c of ['Defective', 'Good', 'Unbox', 'Unboxed', 'Replacement', '', null, undefined]) assert.equal(replacementRoute(c), null, String(c));
 
-// The journal itself: the unboxed one carries "Unboxed - <item>" out of Chennai and into Def; the plain one the plain item.
+// The journal itself: the unboxed one takes "Unboxed - <item>" out of Chennai and receives the plain item into Def; the plain one the plain item.
 const items = new Map([[X, 'Nos'], [`Unboxed - ${X}`, 'Nos']]);
 const lines = [{ item: X, fromItem: X, qty: 1 }];
 const u = replacementRoute('Replacement from Chennai (unboxed)');
 const vu = await validateNames(lines, u.unboxed, u.fromUnboxed, items);
 assert.ok(vu.ok);
-assert.deepEqual([vu.lines[0].from, vu.lines[0].to], [`Unboxed - ${X}`, `Unboxed - ${X}`]);
+assert.deepEqual([vu.lines[0].from, vu.lines[0].to], [`Unboxed - ${X}`, X]);
 const p = replacementRoute('Replacement from Chennai');
 const vp = await validateNames(lines, p.unboxed, p.fromUnboxed, items);
 assert.deepEqual([vp.lines[0].from, vp.lines[0].to], [X, X]);
