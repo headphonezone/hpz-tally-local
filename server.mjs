@@ -2882,7 +2882,7 @@ async function handleRequest(req, res, url) {
         codReport: S.codReport && { builtAt: S.codReport.builtAt, company: S.codReport.company, fileName: S.codReport.fileName, counts: S.codReport.counts },
         report: S.report && {
           builtAt: S.report.builtAt, company: S.report.company, book: S.report.book, range: S.report.range,
-          counts: S.report.counts, totals: S.report.totals, replacementNote: [S.report.sourceNote, S.report.replacementNote].filter(Boolean).join(' · '),
+          counts: S.report.counts, totals: S.report.totals, replacementNote: [S.report.sourceNote, S.report.replacementNote, S.report.dateNote].filter(Boolean).join(' · '),
         },
       });
     }
