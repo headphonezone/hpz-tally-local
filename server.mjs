@@ -2583,7 +2583,7 @@ async function codPost(awbs, optional) {
 }
 
 // --- Material In: from the Customer Return Receipt sheet --------------------------------------------------------------
-const minTally = { activeCompany, companyPeriod, voucherNumbersOfType, allLedgerNamesByLower, stockItemUnits, importVouchers };
+const minTally = { activeCompany, companyPeriod, voucherNumbersOfType, allLedgerNamesByLower, stockItemUnits, importVouchers, importMasters, existingLedgers };
 
 async function startMaterialInBuild(from, to) {
   S.minJob = { type: 'build', running: true, done: 0, total: 0, message: 'Reading the Customer Return Receipt sheet and Tally…', error: '' };

@@ -976,7 +976,7 @@ async function minPoll() {
   if (job.error) minShow(job.error, 'err');
   else if (job.result) {
     const bad = job.result.results.filter((x) => !x.created);
-    minShow(`Posted ${job.result.created} of ${job.result.eligible} in ${job.result.company}.` + (bad.length ? ` ${bad.length} failed — first: ${bad[0].wcid} (${bad[0].error})` : ''), bad.length ? 'err' : 'info');
+    minShow(`Posted ${job.result.created} of ${job.result.eligible} in ${job.result.company}.` + (job.result.ledgersCreated ? ` ${job.result.ledgersCreated} new customer ledger(s) created.` : '') + (bad.length ? ` ${bad.length} failed — first: ${bad[0].wcid} (${bad[0].error})` : ''), bad.length ? 'err' : 'info');
   } else minShow(job.message || '', 'info');
   await minLoad();
 }
