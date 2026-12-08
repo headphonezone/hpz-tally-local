@@ -750,7 +750,7 @@ async function load() {
       <td><span class="pill p-${r.status}">${r.status}</span></td>
       <td><code>${r.wcid}</code></td>
       <td class="muted">${r.moNumber}</td>
-      <td>${r.sheetDate || '<span class="muted">—</span>'}</td>
+      <td>${r.dateFixed ? `<s class="muted">${esc(r.sheetDate)}</s><br><b title="day and month were swapped in the sheet">${r.dateFixed.to.slice(6, 8)}-${r.dateFixed.to.slice(4, 6)}-${r.dateFixed.to.slice(0, 4)}</b>` : (r.sheetDate || '<span class="muted">—</span>')}</td>
       <td>${esc(r.customer)}</td>
       <td class="muted">${esc(r.mi?.party || r.sheetEmail || '')}</td>
       <td class="item">${r.replacement
