@@ -39,6 +39,7 @@ import { gstView, cnView, miView, moView } from './lib/exportview.mjs';
 import { S, runAs, anyUser, allSlots, jobOwner, currentUser, pruneIdle } from './lib/userstate.mjs';
 import { createReportMail } from './lib/reportmail.mjs';
 import * as fvclose from './lib/fvclose.mjs';
+import * as receipts from './lib/receipts.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 7654);
@@ -70,7 +71,7 @@ let rpBusy = false;   // Generate Report: only while it reads Tally (its Unicomm
 
 // Tally takes one job at a time, whoever asked for it: any person's running job makes it busy.
 const jobRunning = (s) => Boolean(s.job?.running || s.cnJob?.running || s.ucJob?.running
-  || s.gstJob.ewb?.running || s.gstJob.einv?.running || s.codJob?.running);
+  || s.gstJob.ewb?.running || s.gstJob.einv?.running || s.codJob?.running || s.minJob?.running);
 const tallyBusy = () => Boolean(sjBusy || cnBusy || ucBusy || gstAutoBusy || dmBusy || miBusy || piBusy || pgBusy || rpBusy || anyUser(jobRunning));
 
 const json = (res, code, body) => {
@@ -2012,7 +2013,7 @@ async function hzPin() {
     return other ? { name: other } : { error: 'Ferrari Video is the only company open in Tally. This tab is about Headphone Zone — open Headphone Zone Pvt Ltd Chennai too (it can stay behind FV) and try again.' };
   } catch { return { name: null }; }
 }
-const PIN_REQUESTS = new Set(['POST /api/build', 'POST /api/cn/build', 'POST /api/uc/build', 'POST /api/mi/build', 'POST /api/gst/build', 'POST /api/gst/portal',
+const PIN_REQUESTS = new Set(['POST /api/build', 'POST /api/min/build', 'POST /api/cn/build', 'POST /api/uc/build', 'POST /api/mi/build', 'POST /api/gst/build', 'POST /api/gst/portal',
   'POST /api/cod/upload', 'POST /api/pg/run', 'POST /api/pg/check', 'GET /api/sj/movement-batches']);
 
 async function rpBuild() {
@@ -2581,6 +2582,72 @@ async function codPost(awbs, optional) {
   }
 }
 
+// --- Material In: from the Customer Return Receipt sheet --------------------------------------------------------------
+const minTally = { activeCompany, companyPeriod, voucherNumbersOfType, allLedgerNamesByLower, stockItemUnits, importVouchers };
+
+async function startMaterialInBuild(from, to) {
+  S.minJob = { type: 'build', running: true, done: 0, total: 0, message: 'Reading the Customer Return Receipt sheet and Tally…', error: '' };
+  try {
+    S.minReport = await receipts.buildReceiptReport({ from, to }, minTally, { alias: (name) => store.getAlias(name) });
+    S.minJob = { type: 'build', running: false, message: `Built in ${(S.minReport.tookMs / 1000).toFixed(1)}s`, error: '' };
+  } catch (err) {
+    S.minJob = { type: 'build', running: false, message: '', error: err.message };
+  }
+}
+
+async function startMaterialInCreate(wcids) {
+  const wanted = new Set(wcids.map((w) => String(w).toLowerCase()));
+  const rows = S.minReport.rows.filter((r) => wanted.has(r.wcid.toLowerCase()) && r.status === 'ready');
+  S.minJob = { type: 'create', running: true, done: 0, total: rows.length, message: 'Creating Material In vouchers…', error: '' };
+  try {
+    const result = await receipts.createMaterialIns(rows, {
+      report: S.minReport, tally: minTally,
+      onProgress: ({ done, total }) => { S.minJob.done = done; S.minJob.total = total; },
+    });
+    const created = new Set(result.results.filter((r) => r.created).map((r) => r.wcid.toLowerCase()));
+    for (const row of S.minReport.rows) if (created.has(row.wcid.toLowerCase())) { row.status = 'done'; row.reason = ''; }
+    for (const r of result.results) if (!r.created) { const row = S.minReport.rows.find((x) => x.wcid === r.wcid); if (row) row.reason = r.error; }
+    S.minReport.counts = { ready: 0, done: 0, blocked: 0, review: 0 };
+    for (const r of S.minReport.rows) S.minReport.counts[r.status]++;
+    S.minJob = { type: 'create', running: false, done: S.minJob.done, total: S.minJob.total, message: `Created ${result.created}, failed ${result.failed}`, error: '', result };
+  } catch (err) {
+    S.minJob = { type: 'create', running: false, message: '', error: err.message };
+  }
+}
+
+async function handleMaterialIn(url, req, res) {
+  const p = url.pathname.slice('/api/min'.length);
+  const busy = () => json(res, 409, { error: 'Tally is busy with another job — try again in a moment' });
+  if (p === '/build' && req.method === 'POST') {
+    if (tallyBusy()) return busy();
+    const { from, to } = await readBody(req);
+    if (!/^\d{8}$/.test(from || '') || !/^\d{8}$/.test(to || '') || from > to) return json(res, 400, { error: 'pick a from and to date' });
+    if (!(await ping())) return json(res, 503, { error: 'Tally is not running' });
+    startMaterialInBuild(from, to);
+    return json(res, 202, { started: true });
+  }
+  if (p === '/job') return json(res, 200, { job: S.minJob, user: currentUser(), openCompany: lastSeen.openCompany });
+  if (p === '/rows') {
+    const r = S.minReport;
+    if (!r) return json(res, 200, { rows: [], total: 0 });
+    const status = url.searchParams.get('status') || '', q = (url.searchParams.get('q') || '').toLowerCase();
+    let rows = r.rows;
+    if (status) rows = rows.filter((x) => x.status === status);
+    if (q) rows = rows.filter((x) => [x.wcid, x.customer, x.email, x.sheetItem, x.stockItem, x.orderNo].some((v) => v && String(v).toLowerCase().includes(q)));
+    return json(res, 200, { total: rows.length, rows: rows.slice(0, 5000), builtAt: r.builtAt, company: r.company, range: r.range, counts: r.counts, totals: r.totals });
+  }
+  if (p === '/create' && req.method === 'POST') {
+    if (tallyBusy()) return busy();
+    if (!S.minReport) return json(res, 409, { error: 'fetch the list first' });
+    const { wcids } = await readBody(req);
+    if (!Array.isArray(wcids) || !wcids.length) return json(res, 400, { error: 'no rows selected' });
+    if (!/headphone zone/i.test(S.minReport.company || '')) return json(res, 409, { error: 'Material In is for Headphone Zone: fetch the list again with Headphone Zone open' });
+    startMaterialInCreate(wcids);
+    return json(res, 202, { started: true, count: wcids.length });
+  }
+  return json(res, 404, { error: 'not found' });
+}
+
 async function handleCod(url, req, res) {
   const p = url.pathname.slice('/api/cod'.length);
   const busy = () => json(res, 409, { error: 'Tally is busy with another job — try again in a moment' });
@@ -2954,6 +3021,7 @@ async function handleRequest(req, res, url) {
     if (url.pathname.startsWith('/api/uc/')) return await handleUcSales(url, req, res);
     if (url.pathname.startsWith('/api/gst/')) return await handleGst(url, req, res);
     if (url.pathname.startsWith('/api/mi/')) return await handleMissing(url, req, res);
+    if (url.pathname.startsWith('/api/min/')) return await handleMaterialIn(url, req, res);
     if (url.pathname.startsWith('/api/rp/')) return await handleReport(url, req, res);
     if (url.pathname.startsWith('/api/pi/')) return await handlePurchase(url, req, res);
     if (url.pathname.startsWith('/api/cod/')) return await handleCod(url, req, res);

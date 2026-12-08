@@ -129,6 +129,7 @@
   <div id="period-warn" class="msg" style="margin:10px 0 0"></div>
   <nav class="tabs">
     <button class="tab on" data-tab="mo">Material Out</button>
+    <button class="tab" data-tab="min">Material In</button>
     <button class="tab" data-tab="sj">Stock Journal</button>
     <button class="tab" data-tab="cn">Credit Note</button>
     <button class="tab" data-tab="uc">Unicommerce Sales</button>
@@ -190,6 +191,50 @@
     </table>
   </div>
   <p class="muted" id="foot" style="margin-top:10px"></p>
+</section>
+
+<section id="tab-min" hidden>
+  <div id="minstale" class="msg warnbox"></div>
+  <div id="minmsg" class="msg"></div>
+
+  <div class="bar">
+    <span class="muted">Customer Return Receipt sheet &mdash; rows entered</span>
+    <input type="date" id="min-from">
+    <label class="muted" for="min-to">to</label>
+    <input type="date" id="min-to">
+    <button id="min-fetch" class="primary">Fetch</button>
+    <button id="min-excel">Download Excel</button>
+    <span style="flex:1"></span>
+    <input type="search" id="min-q" placeholder="Search WCID, customer, item, order…" style="min-width:250px">
+  </div>
+
+  <div class="cards">
+    <div class="card on" data-status=""><div class="n" id="min-c-all">–</div><div class="l">All rows</div></div>
+    <div class="card" data-status="ready"><div class="n" id="min-c-ready">–</div><div class="l">Ready to post</div></div>
+    <div class="card" data-status="done"><div class="n" id="min-c-done">–</div><div class="l">Already in Tally</div></div>
+    <div class="card" data-status="blocked"><div class="n" id="min-c-blocked">–</div><div class="l">Blocked</div></div>
+    <div class="card" data-status="review"><div class="n" id="min-c-review">–</div><div class="l">Check status</div></div>
+  </div>
+
+  <div class="bar">
+    <button id="min-post" class="danger" disabled>Post selected in Tally</button>
+    <span id="min-selinfo" class="muted">nothing selected</span>
+  </div>
+
+  <div class="wrap">
+    <table>
+      <thead><tr>
+        <th><input type="checkbox" id="min-all"></th>
+        <th>Status</th><th>WCID</th><th>Date</th><th>Customer</th><th>Party ledger</th>
+        <th>Stock item</th><th>Qty</th><th>Narration (order no.)</th><th>Sheet status</th><th>Reason</th>
+      </tr></thead>
+      <tbody id="min-rows"><tr><td colspan="11" class="muted" style="padding:24px">
+        Pick the dates and press <b>Fetch</b>. It reads the Customer Return Receipt sheet: every row whose Return Status is
+        <b>WCID</b> and that has no Material In in Tally yet can be posted, dated the day it was entered in the sheet.
+        Rows with another status are not touched; the ones that carry a WCID-style code anyway show under <b>Check status</b>.</td></tr></tbody>
+    </table>
+  </div>
+  <p class="muted" id="min-foot" style="margin-top:10px"></p>
 </section>
 
 <section id="tab-sj" hidden>
@@ -862,10 +907,120 @@ const fmtDate = (iso) => new Date(iso.length === 10 ? iso + 'T00:00:00' : iso)
 const nos = (q) => `${Number(q).toFixed(1)} Nos`;
 const REF_LABEL = { RET: 'RET', WCID: 'WCID', ORDER_ID: 'Order ID' };
 
+// ======================================================================================
+// Material In: the Customer Return Receipt sheet's WCID rows that have no Material In in Tally yet.
+// ======================================================================================
+let minRows = [], minFilter = '', minPick = new Set(), minTimer = null, minInited = false;
+const minShow = (text, kind) => { const m = $('minmsg'); m.textContent = text; m.className = 'msg ' + (kind || 'info'); };
+const minDay = (d) => (d && d.length === 8 ? `${d.slice(6, 8)}-${d.slice(4, 6)}-${d.slice(0, 4)}` : '');
+const minPill = (st) => `<span class="pill p-${st === 'review' ? 'blocked' : st}">${st === 'review' ? 'check status' : st}</span>`;
+
+function minInit() {
+  if (minInited) return;
+  minInited = true;
+  const iso = (d) => d.toISOString().slice(0, 10), now = new Date(), wk = new Date(now);
+  wk.setDate(wk.getDate() - 7);
+  $('min-to').value = iso(now); $('min-from').value = iso(wk);
+  minLoad();
+}
+
+async function minLoad() {
+  const d = await (await fetch('/api/min/rows?' + new URLSearchParams({ status: minFilter, q: $('min-q').value }))).json();
+  minRows = d.rows || [];
+  const c = d.counts;
+  if (c) {
+    $('min-c-ready').textContent = c.ready; $('min-c-done').textContent = c.done; $('min-c-blocked').textContent = c.blocked; $('min-c-review').textContent = c.review;
+    $('min-c-all').textContent = c.ready + c.done + c.blocked + c.review;
+    $('min-foot').textContent = `Fetched ${new Date(d.builtAt).toLocaleString()} · ${d.totals.sheetRows} sheet row(s) in the dates · ${d.totals.materialIn} Material In in Tally · ${d.company}`;
+    const stale = openCompany && d.company && openCompany !== d.company;
+    $('minstale').style.display = stale ? 'block' : 'none';
+    $('minstale').innerHTML = stale ? `This list is for <b>${esc(d.company)}</b>, but Tally has <b>${esc(openCompany)}</b> in front. Reading is fine; to post, bring <b>${esc(d.company)}</b> to the front in Tally.` : '';
+  }
+  if (!minRows.length) {
+    $('min-rows').innerHTML = `<tr><td colspan="11" class="muted" style="padding:24px">${c ? 'No rows.' : 'Pick the dates and press <b>Fetch</b>.'}</td></tr>`;
+  } else {
+    $('min-rows').innerHTML = minRows.map((r) => `
+    <tr>
+      <td>${r.status === 'ready' ? `<input type="checkbox" class="minpick" data-w="${esc(r.wcid)}" ${minPick.has(r.wcid) ? 'checked' : ''}>` : ''}</td>
+      <td>${minPill(r.status)}</td>
+      <td><code>${esc(r.wcid)}</code></td>
+      <td>${minDay(r.date)}</td>
+      <td>${esc(r.customer)}</td>
+      <td class="muted">${esc(r.party || r.email)}</td>
+      <td class="item">${esc(r.stockItem || r.sheetItem)}</td>
+      <td class="muted">${esc(r.qty || '')}</td>
+      <td class="muted">${esc(r.narration || r.orderNo)}</td>
+      <td class="muted">${esc(r.sheetStatus)}</td>
+      <td class="muted">${esc(r.reason)}</td>
+    </tr>`).join('');
+    $('min-rows').querySelectorAll('.minpick').forEach((x) => x.addEventListener('change', () => { x.checked ? minPick.add(x.dataset.w) : minPick.delete(x.dataset.w); minSel(); }));
+  }
+  minSel();
+}
+
+function minSel() {
+  const stale = Boolean(openCompany && $('minstale').style.display === 'block');
+  $('min-selinfo').textContent = stale ? 'bring the list\'s company to the front in Tally before posting' : (minPick.size ? `${minPick.size} selected` : 'nothing selected');
+  $('min-post').disabled = minPick.size === 0 || stale || Boolean(minTimer);
+}
+
+async function minPoll() {
+  const { job } = await (await fetch('/api/min/job')).json();
+  if (!job) return;
+  if (job.running) {
+    minShow(job.type === 'create' ? `Posting Material In vouchers… ${job.done}/${job.total}` : job.message || 'Reading the sheet and Tally…', 'info');
+    return;
+  }
+  clearInterval(minTimer); minTimer = null;
+  $('min-fetch').disabled = false;
+  if (job.error) minShow(job.error, 'err');
+  else if (job.result) {
+    const bad = job.result.results.filter((x) => !x.created);
+    minShow(`Posted ${job.result.created} of ${job.result.eligible} in ${job.result.company}.` + (bad.length ? ` ${bad.length} failed — first: ${bad[0].wcid} (${bad[0].error})` : ''), bad.length ? 'err' : 'info');
+  } else minShow(job.message || '', 'info');
+  await minLoad();
+}
+
+$('min-fetch').onclick = async () => {
+  const from = $('min-from').value.replaceAll('-', ''), to = $('min-to').value.replaceAll('-', '');
+  if (!from || !to) return minShow('Pick a date range first.', 'err');
+  if (from > to) return minShow('The From date is after the To date.', 'err');
+  minPick.clear();
+  const r = await fetch('/api/min/build', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) });
+  if (!r.ok) return minShow((await r.json()).error, 'err');
+  $('min-fetch').disabled = true;
+  minTimer = setInterval(minPoll, 1200); minPoll();
+};
+
+$('min-post').onclick = async () => {
+  const list = [...minPick];
+  if (!confirm(`Post ${list.length} Material In voucher(s) in:\n\n${openCompany}\n\nThis writes to Tally and cannot be undone from here.`)) return;
+  const r = await fetch('/api/min/create', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ wcids: list }) });
+  if (!r.ok) return minShow((await r.json()).error, 'err');
+  minPick.clear(); minSel();
+  minTimer = setInterval(minPoll, 1200); minPoll();
+};
+
+$('min-all').onchange = async (e) => {
+  const d = await (await fetch('/api/min/rows?' + new URLSearchParams({ status: 'ready', q: $('min-q').value }))).json();
+  (d.rows || []).forEach((r) => (e.target.checked ? minPick.add(r.wcid) : minPick.delete(r.wcid)));
+  minLoad();
+};
+$('min-q').oninput = () => { clearTimeout(window._mint); window._mint = setTimeout(minLoad, 250); };
+document.querySelectorAll('#tab-min .card').forEach((c) => c.onclick = () => {
+  document.querySelectorAll('#tab-min .card').forEach((x) => x.classList.remove('on'));
+  c.classList.add('on'); minFilter = c.dataset.status; minLoad();
+});
+$('min-excel').onclick = (ev) => {
+  const rows = minRows.map((r) => [r.status === 'review' ? 'check status' : r.status, r.wcid, minDay(r.date), r.customer, r.party || r.email, r.stockItem || r.sheetItem, r.qty.trim(), r.narration || r.orderNo, r.sheetStatus, r.reason]);
+  xlDownload('material-in', [{ name: 'Material In', columns: ['Status', 'WCID', 'Date', 'Customer', 'Party ledger', 'Stock item', 'Qty', 'Narration (order no.)', 'Sheet status', 'Reason'], rows }], ev.currentTarget);
+};
+
 // --- tabs --------------------------------------------------------------------------
 document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
   document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('on', x === t));
   $('tab-mo').hidden = t.dataset.tab !== 'mo';
+  $('tab-min').hidden = t.dataset.tab !== 'min';
   $('tab-sj').hidden = t.dataset.tab !== 'sj';
   $('tab-cn').hidden = t.dataset.tab !== 'cn';
   $('tab-uc').hidden = t.dataset.tab !== 'uc';
@@ -877,6 +1032,7 @@ document.querySelectorAll('.tab').forEach((t) => t.onclick = () => {
   $('tab-pg').hidden = t.dataset.tab !== 'pg';
   $('tab-rp').hidden = t.dataset.tab !== 'rp';
   if (t.dataset.tab === 'rp') state();
+  if (t.dataset.tab === 'min') { minInit(); state().then(minLoad); }
   if (t.dataset.tab === 'pg') pgInit();
   if (t.dataset.tab === 'pi') { piInit(); state(); }
   if (t.dataset.tab === 'sj') { sjInit(); state(); if (!$('sj-movement').hidden) sjmLoad(); }
