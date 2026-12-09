@@ -1,0 +1,226 @@
+{
+ "number": "370",
+ "date": "20261207",
+ "type": "Purchase",
+ "className": "Default\u0005Voucher\u0005Class",
+ "party": "Ferrari Video - Chennai",
+ "narration": "",
+ "reference": "FVC/26-27/0203",
+ "referenceDate": "20261207",
+ "placeOfSupply": "Tamil Nadu",
+ "countryOfResidence": "India",
+ "consigneeCountry": "India",
+ "consigneeState": "Tamil Nadu",
+ "consigneeName": "HEADPHONE ZONE PRIVATE LIMITED",
+ "consigneeGstin": "33AAECH2136D1Z7",
+ "masterId": "3003050",
+ "cancelled": false,
+ "optional": false,
+ "ledgers": [
+  {
+   "ledger": "Ferrari Video - Chennai",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": 1294262,
+   "isParty": true,
+   "bills": [
+    {
+     "name": "FVC/26-27/0203",
+     "type": "New Ref"
+    }
+   ]
+  },
+  {
+   "ledger": "Purchase GST",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -1097762.93,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Input CGST @9%",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -98798.66,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Input SGST@9%",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -98798.66,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "TDS on Purchase",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": 1098,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Round Off",
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": 0.25,
+   "isParty": false,
+   "bills": []
+  }
+ ],
+ "items": [
+  {
+   "item": "EPZ - P40 - Standard - (3.5mm + 4.4mm) - In-Ear Headphone",
+   "qty": 41,
+   "price": 8625.79,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -353657.39,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - P50 - Standard - (3.5mm + 4.4mm) - In-Ear Headphone",
+   "qty": 31,
+   "price": 11656.47,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -361350.57,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G20 Pro - Orange - Type C - Boom mic & In-Line Mic - In-Ear Headphone",
+   "qty": 21,
+   "price": 3496.94,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -73435.74,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G20 Pro - Grey- Type C - Boom mic & In-Line Mic - In-Ear Headphone",
+   "qty": 20,
+   "price": 3496.94,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -69938.8,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G10 Pro - Nebula Grey - 3.5mm - with mic - In-Ear Headphone",
+   "qty": 10,
+   "price": 2098.17,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -20981.7,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G10 Pro - Nebula Purple - 3.5mm - with mic - In-Ear Headphone",
+   "qty": 10,
+   "price": 2098.17,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -20981.7,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G10 Pro - Nebula Grey - Type C - with mic - In-Ear Headphone",
+   "qty": 30,
+   "price": 2098.17,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -62945.1,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - G10 Pro - Nebula Purple - Type C - with mic - In-Ear Headphone",
+   "qty": 31,
+   "price": 2098.17,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -65043.27,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - TP15 - Lightning to 3.5mm - Headphone AMP&DAC",
+   "qty": 41,
+   "price": 961.66,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -39428.06,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - M100 - Silicone Eartips - Small - Accessory",
+   "qty": 15,
+   "price": 500.01,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -7500.15,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - M100 - Silicone Eartips - Medium - Accessory",
+   "qty": 30,
+   "price": 500.01,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -15000.3,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  },
+  {
+   "item": "EPZ - M100 - Silicone Eartips - Large - Accessory",
+   "qty": 15,
+   "price": 500.01,
+   "fx": null,
+   "sym": null,
+   "rate": null,
+   "inr": -7500.15,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Purchase GST"
+  }
+ ]
+}

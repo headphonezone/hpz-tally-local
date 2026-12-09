@@ -1,0 +1,134 @@
+{
+ "number": "FVC/26-27/0206",
+ "date": "20261208",
+ "type": "Sales",
+ "party": "Headphone Zone Private Limited",
+ "mailingName": "Headphone Zone Private Limited",
+ "buyerName": "",
+ "reference": "FVC/26-27/0206",
+ "placeOfSupply": "Tamil Nadu",
+ "gstRegistrationType": "Regular",
+ "partyGstin": "33AAECH2136D1Z7",
+ "consigneeState": "Tamil Nadu",
+ "consigneeGstin": "33AAECH2136D1Z7",
+ "masterId": "65620",
+ "cancelled": false,
+ "optional": true,
+ "ledgers": [
+  {
+   "ledger": "Headphone Zone Private Limited",
+   "amount": -541544,
+   "isParty": true,
+   "bills": [
+    {
+     "name": "FVC/26-27/0206",
+     "type": "New Ref"
+    }
+   ]
+  },
+  {
+   "ledger": "Sale GST",
+   "amount": 459324.74,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Output CGST @9%",
+   "amount": 41339.23,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Output SGST @9%",
+   "amount": 41339.23,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Tds Receivable on Sale",
+   "amount": -459,
+   "isParty": false,
+   "bills": []
+  },
+  {
+   "ledger": "Rounding Off",
+   "amount": -0.2,
+   "isParty": false,
+   "bills": []
+  }
+ ],
+ "items": [
+  {
+   "item": "Letshuoer - S12 Ultra - Mocha - In-Ear Headphone",
+   "qty": 10,
+   "rate": 10108.93,
+   "amount": 101089.3,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - S12 Ultra - Gunmetal Gray - In-Ear Headphone",
+   "qty": 11,
+   "rate": 10108.93,
+   "amount": 111198.23,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - Cadenza 4 - In-Ear Headphone",
+   "qty": 1,
+   "rate": 17058.84,
+   "amount": 17058.84,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - Astralis - In-Ear Headphone",
+   "qty": 10,
+   "rate": 12004.36,
+   "amount": 120043.6,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - S12 Pro - Blue - In-Ear Headphone",
+   "qty": 14,
+   "rate": 6318.09,
+   "amount": 88453.26,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - S08 - Black - In-Ear Headphone",
+   "qty": 4,
+   "rate": 2527.23,
+   "amount": 10108.92,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - S12 - Silver - 3.5mm - In-Ear Headphone",
+   "qty": 1,
+   "rate": 3790.86,
+   "amount": 3790.86,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  },
+  {
+   "item": "Letshuoer - Mystic 8 - In-Ear Headphone",
+   "qty": 1,
+   "rate": 7581.73,
+   "amount": 7581.73,
+   "godown": "Chennai Wh -Good",
+   "batch": "Primary Batch",
+   "ledger": "Sale GST"
+  }
+ ]
+}

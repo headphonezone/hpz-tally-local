@@ -2821,6 +2821,8 @@ function miRender() {
 // ================================================================================================
 let piData = null, piCfg = null, piStarted = false;
 let piSaleOn = true, piSaleDate = '', piSaleForce = false;   // FV: also create the sale to Headphone Zone (on by default), and its date ('' = today)
+let piHzOn = true;   // FV: also create the purchase in Headphone Zone for that sale (on by default)
+let piHzChoices = {};   // FV item name -> the Headphone Zone item picked for it (or '__new__' to create it), when HPZ has look-alikes
 const inr2 = (x) => Number(x || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const piShow = (text, kind) => { const m = $('pi-msg'); m.textContent = text; m.className = 'msg ' + (kind || 'info'); };
 const piHide = () => { $('pi-msg').className = 'msg'; };
@@ -2888,7 +2890,7 @@ async function piLookup(no) {
   if (!company || company !== piOpen) return piShow('Switch Tally to the company you picked first.', 'err');
   $('pi-go').disabled = true; piShow(`Reading BOE ${no} from the portal and checking ${company}…`, 'info');
   try {
-    piSaleDate = ''; piSaleForce = false;
+    piSaleDate = ''; piSaleForce = false; piHzChoices = {};
     const r = await fetch(`/api/pi/boe?no=${encodeURIComponent(no)}&company=${encodeURIComponent(company)}`);
     const d = await r.json();
     if (!r.ok) { piData = null; $('pi-out').innerHTML = ''; return piShow(d.error || 'could not look it up', 'err'); }
@@ -2955,6 +2957,7 @@ function piRender() {
         <tr><td></td><td></td><td><b>Total</b></td><td></td><td></td><td class="num"><b>${usd(tot.invoiceUsd)}</b></td><td class="muted">items ${usd(tot.itemsUsd)}${d.freight ? ` + freight ${usd(d.freight.usd)}` : ''}</td><td></td></tr>
       </tbody></table></div>
     ${piSaleHtml(d)}
+    ${piHzHtml(d)}
     <div class="bar" style="margin-top:14px">
       <button id="pi-check">Check</button>
       <button id="pi-excel">Download Excel</button>
@@ -2982,6 +2985,9 @@ function piRender() {
   if ($('pi-sale-date')) $('pi-sale-date').onchange = () => { piSaleDate = $('pi-sale-date').value; piReview(); };
   if ($('pi-sale-force')) $('pi-sale-force').onchange = () => { piSaleForce = $('pi-sale-force').checked; piReview(); };
   if ($('pi-sale-only')) $('pi-sale-only').onclick = () => piSaleRetry(piData, 'pi-sale-only');
+  if ($('pi-hz-on')) $('pi-hz-on').onchange = () => { piHzOn = $('pi-hz-on').checked; piRender(); };
+  if ($('pi-hz-only')) $('pi-hz-only').onclick = () => piHzRetry(piData, 'pi-hz-only');
+  $('pi-out').querySelectorAll('select[data-hzpick]').forEach((sel) => sel.onchange = () => { const l = piData.hz.lines[+sel.dataset.hzpick]; if (sel.value) piHzChoices[l.item] = sel.value; else delete piHzChoices[l.item]; piReview(); });
   piPostButton();
   piCheckNames();
 }
@@ -3019,6 +3025,53 @@ function piSaleHtml(d) {
   </div>`;
 }
 const piSaleBlocks = () => piData?.sale && !piData.sale.done && piSaleOn && !piData.sale.ok;
+const piHzBlocks = () => piData?.hz && !piData.sale?.done && piSaleOn && piHzOn && !piData.hz.ok && !piData.hz.skipped;
+
+// FV only: the purchase Headphone Zone books for that sale (lib/hzpurchase.mjs) — the same goods, rates and tax, posted in the Headphone Zone company right after the sale.
+function piHzHtml(d) {
+  const h = d.hz, s = d.sale; if (!h || !s) return '';
+  const only = Boolean(s.done);   // the sale is in Tally already: the purchase can be made alone
+  if (!only && !piSaleOn) return '';   // no sale, no purchase
+  if (h.skipped) return '';   // the sale panel says what is wrong
+  if (h.done) return `<div class="panel" style="font-size:13px"><b>Purchase in Headphone Zone:</b> already booked as <b>${esc(h.done.number)}</b> (${cnTallyDate(h.done.date)}${h.done.optional ? ', Optional' : ''}).</div>`;
+  const t = h.template;
+  const probs = h.problems?.length ? `<div class="problem bad"><b>The purchase in Headphone Zone cannot be made yet:</b><ul>${h.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  const warns = h.warnings?.length ? `<div class="problem warn"><ul>${h.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
+  const pick = (l, i) => `<br><select data-hzpick="${i}" style="max-width:520px;margin-top:3px"><option value="">— Headphone Zone has similar items: pick one —</option>${(l.options || []).map((o) => `<option value="${esc(o)}" ${piHzChoices[l.item] === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}<option value="__new__" ${piHzChoices[l.item] === '__new__' ? 'selected' : ''}>Create "${esc(l.item)}" as a new item</option></select>`;
+  const how = (l, i) => l.how === 'ask' ? ` <b style="color:#b91c1c">which Headphone Zone item?</b>${pick(l, i)}`
+    : l.how === 'new' ? ' <b style="color:#b45309">NEW item — created in Headphone Zone first</b>'
+    : l.how === 'saved' ? ` <span class="muted">→ ${esc(l.hzItem)} (booked like this before)</span>`
+    : l.how === 'picked' ? ` <span class="muted">→ ${esc(l.hzItem)} (your pick)</span>`
+    : l.hzItem !== l.item ? ` <span class="muted">→ ${esc(l.hzItem)}</span>` : '';
+  const rows = (h.lines || []).map((l, i) => `<tr><td class="item">${esc(l.item)}${how(l, i)}</td><td class="num">${l.qty}</td><td class="num">${inr2(l.rate)}</td><td class="num">${inr2(l.amount)}</td></tr>`).join('');
+  const sums = h.lines?.length && t ? `<tr><td colspan="3" class="num muted">${esc(t.cgst || 'Input CGST')}</td><td class="num">${inr2(h.cgst)}</td></tr>
+      <tr><td colspan="3" class="num muted">${esc(t.sgst || 'Input SGST')}</td><td class="num">${inr2(h.sgst)}</td></tr>
+      ${h.tds ? `<tr><td colspan="3" class="num muted">${esc(t.tds || 'TDS')}</td><td class="num">− ${inr2(h.tds)}</td></tr>` : ''}
+      ${h.rounding ? `<tr><td colspan="3" class="num muted">${esc(t.rounding || 'Round Off')}</td><td class="num">${h.rounding > 0 ? '−' : '+'} ${inr2(Math.abs(h.rounding))}</td></tr>` : ''}
+      <tr><td colspan="3" class="num"><b>Headphone Zone owes ${esc(t.party)}</b></td><td class="num"><b>${inr2(h.amount)}</b></td></tr>` : '';
+  const onlyBtn = only
+    ? `<div class="bar" style="margin-top:8px"><button id="pi-hz-only" class="danger" ${h.ok && piCfg?.postingOn ? '' : 'disabled'}>Create the purchase in Headphone Zone only</button>
+        <span class="muted" style="font-size:12px">Posted as ${h.optional ? '<b>Optional</b>' : 'a <b>regular</b> voucher'} — the same as the sale — and read back from Headphone Zone.</span></div>` : '';
+  return `<div class="panel" style="font-size:13px">
+    ${only
+      ? `<div style="font-weight:650">Purchase in Headphone Zone — the sale ${esc(h.number)} is already in Ferrari Video; the purchase is copied from it.</div>`
+      : `<label style="display:flex;gap:6px;align-items:center;cursor:pointer;font-weight:650"><input type="checkbox" id="pi-hz-on" ${piHzOn ? 'checked' : ''}>
+      Also create the purchase in Headphone Zone (posted right after the sale)</label>`}
+    ${piHzOn || only ? `${probs}${warns}${t ? `<div class="muted" style="margin:6px 0">Company <b>${esc(h.company || '—')}</b> · Purchase from <b>${esc(t.party)}</b> · reference <b>${esc(h.number)}</b> · date ${cnTallyDate(h.date)} · items to <b>${esc(t.purchaseLedger)}</b> · godown ${esc(t.godown)}
+      · <span>layout copied from purchase ${esc(t.from)}</span></div>` : ''}
+    ${h.lines?.length ? `<div class="wrap"><table><thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Rate (₹)</th><th class="num">Amount (₹)</th></tr></thead><tbody>${rows}${sums}</tbody></table></div>
+      <div class="muted" style="font-size:12px;margin-top:4px">Every figure is the sale's. It is Optional exactly when the sale is, and numbered automatically by Headphone Zone.</div>` : ''}${onlyBtn}` : ''}
+  </div>`;
+}
+function piHzResultHtml(h, d) {
+  if (!h) return '';
+  if (h.created) return `<div class="problem ${h.checks.length ? 'warn' : ''}" style="${h.checks.length ? '' : 'background:#dcfce7;color:#14532d'}"><b>Purchase in Headphone Zone: ${esc(h.number)}</b> (${cnTallyDate(h.date)}) — ₹${inr2(h.amount)}${h.optional ? ', <b>Optional</b>' : ''}.
+      ${h.itemsCreated?.length ? `<br>New stock items created in Headphone Zone: ${h.itemsCreated.map(esc).join(', ')}.` : ''}
+      ${h.checks.length ? `<br>Read-back differs: ${h.checks.map(esc).join('; ')} — check the voucher in Headphone Zone.` : ' Read back from Headphone Zone and it matches.'}</div>`;
+  return `<div class="problem bad"><b>The purchase in Headphone Zone (for ${esc(h.number || '')}) was NOT made:</b> ${esc(h.error || 'unknown error')}
+      ${h.itemsCreated?.length ? `<br>New stock items were already created in Headphone Zone: ${h.itemsCreated.map(esc).join(', ')}.` : ''}
+      ${h.skipped ? '' : '<br><button id="pi-hz-retry" style="margin-top:6px">Try the purchase again</button>'}</div>`;
+}
 
 // --- per-line choices: the tick ("the BOE name is right") or a typed / picked name --------------------
 let piChoices = {}, piExists = {}, piDirty = false, piChoicesFor = null, piNameTimer = null;
@@ -3141,9 +3194,10 @@ function piPostButton() {
   const why = !piCfg?.postingOn ? 'Posting is switched off for now.' : locked ? 'Tally has a different company open.'
     : noName ? `${noName} line(s) need a name (tick ✓ or type one).` : noGroup ? `Pick the group and brand for ${noGroup} new item(s).`
     : other.length ? 'Fix the problems above first.'
-    : piSaleBlocks() ? 'The sale to Headphone Zone cannot be made yet (see above) — fix it, or untick "Also create the sale".' : '';
+    : piSaleBlocks() ? 'The sale to Headphone Zone cannot be made yet (see above) — fix it, or untick "Also create the sale".'
+    : piHzBlocks() ? 'The purchase in Headphone Zone cannot be made yet (see above) — fix it, or untick "Also create the purchase in Headphone Zone".' : '';
   btn.disabled = Boolean(why);
-  const saleNote = d.sale && !d.sale.done && piSaleOn ? ' The sale to Headphone Zone is posted right after.' : '';
+  const saleNote = d.sale && !d.sale.done && piSaleOn ? ` The sale to Headphone Zone is posted right after${d.hz && piHzOn && !d.hz.skipped ? ', then its purchase in Headphone Zone' : ''}.` : '';
   note.textContent = why || (fresh.length ? `${fresh.length} new stock item(s) will be created, then the voucher posted and read back.` : 'Re-checked against Tally just before posting, then read back.') + saleNote;
 }
 const piChoicesPayload = () => Object.fromEntries(Object.entries(piChoices).map(([k, c]) => [k, { useBoe: c.useBoe, name: (c.name || '').trim(), group: c.group, category: c.category, alias: (c.alias || '').trim(), cleared: !(c.name || '').trim() }]));
@@ -3152,7 +3206,7 @@ async function piReview() {
   const btn = $('pi-check'); btn.disabled = true; btn.textContent = 'Checking…';
   try {
     const r = await fetch('/api/pi/review', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ be_no: piData.boe.be_no, company: piData.company, choices: piChoicesPayload(), saleDate: piSaleDate, saleForce: piSaleForce }) });
+      body: JSON.stringify({ be_no: piData.boe.be_no, company: piData.company, choices: piChoicesPayload(), saleDate: piSaleDate, saleForce: piSaleForce, hzChoices: piHzChoices }) });
     const d = await r.json();
     if (!r.ok) return piShow(d.error || 'could not check', 'err');
     piData = d; piDirty = false; piHide(); piRender();
@@ -3164,10 +3218,11 @@ async function piPost() {
   const fresh = d.lines.map((l) => piChoices[l.key]).filter((c) => (c.name || '').trim() && piExists[c.name.trim()] === null);
   if (!confirm(`Post BOE ${d.boe.be_no} to ${d.company}${piOptional ? ' as an OPTIONAL (provisional) voucher' : ' as a REGULAR voucher — it affects the books'}?\n\n${d.template.voucherType} (${d.template.className || 'no class'}) dated ${fmtDate(d.boe.be_date)}\n${d.party} — ${cur}${d.totals.invoiceUsd} @ ₹${d.totals.rate} = ₹${inr(d.totals.inr)}\n${d.lines.reduce((s, l) => s + Math.max(1, l.tally.length), 0)} item line(s)${d.freight ? ' + freight' : ''}`
     + (fresh.length ? `\n\n${fresh.length} NEW stock item(s) will be created first:\n${fresh.map((c) => `• ${c.name.trim()}  [${c.group} / ${c.category}]${(c.alias || '').trim() ? `  alias: ${c.alias.trim()}` : ''}`).join('\n')}` : '')
-    + (d.sale && !d.sale.done && piSaleOn && d.sale.sale ? `\n\nThen the SALE ${d.sale.number} to ${d.sale.template.party}, dated ${fmtDate(d.sale.date)}: ₹${inr2(d.sale.sale.party)} (taxable ₹${inr2(d.sale.sale.taxable)})${piOptional ? ', also Optional' : ''}.` : ''))) return;
+    + (d.sale && !d.sale.done && piSaleOn && d.sale.sale ? `\n\nThen the SALE ${d.sale.number} to ${d.sale.template.party}, dated ${fmtDate(d.sale.date)}: ₹${inr2(d.sale.sale.party)} (taxable ₹${inr2(d.sale.sale.taxable)})${piOptional ? ', also Optional' : ''}.` : '')
+    + (d.sale && !d.sale.done && piSaleOn && piHzOn && d.hz && !d.hz.skipped ? `\n\nThen the PURCHASE in ${d.hz.company || 'Headphone Zone'} from ${d.hz.template?.party || 'Ferrari Video'}, reference ${d.hz.number}, ₹${inr2(d.hz.amount)}${piOptional ? ', also Optional' : ''}${d.hz.newItems?.length ? `\n${d.hz.newItems.length} NEW stock item(s) will be created there first:\n${d.hz.newItems.map((n) => `• ${n.name}  [${n.group} / ${n.category}]`).join('\n')}` : ''}.` : ''))) return;
   const btn = $('pi-post'); btn.disabled = true; btn.textContent = 'Posting…';
   const r = await fetch('/api/pi/post', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ be_no: d.boe.be_no, expectedCompany: d.company, choices: piChoicesPayload(), optional: piOptional, saleDate: piSaleDate, saleForce: piSaleForce, sale: piSaleOn }) });
+    body: JSON.stringify({ be_no: d.boe.be_no, expectedCompany: d.company, choices: piChoicesPayload(), optional: piOptional, saleDate: piSaleDate, saleForce: piSaleForce, sale: piSaleOn, hz: piHzOn, hzChoices: piHzChoices }) });
   const res = await r.json();
   btn.textContent = 'Post to Tally';
   if (!r.ok) { piPostButton(); return piShow(res.error || 'could not post', 'err'); }
@@ -3181,9 +3236,11 @@ async function piPost() {
     <b>Posted as ${esc(res.voucherNumber)}</b> (${cnTallyDate(res.date)}) in ${esc(res.company)}${res.optional ? ' as an <b>Optional</b> voucher — it does not affect the books until you make it regular in Tally (open it, Ctrl+L)' : ''}.
     ${res.itemsCreated?.length ? `<br>New stock items created: ${res.itemsCreated.map(esc).join(', ')}.` : ''}
     ${res.aliases?.items?.length ? (res.aliases.missing?.length ? `<br><b class="bad">Alias NOT stored in Tally for: ${res.aliases.missing.map((x) => esc(x.name) + ' → ' + esc(x.alias)).join('; ')}</b>${res.aliases.error ? ' (' + esc(res.aliases.error) + ')' : ''} — add it by hand (F3 &gt; Stock Item &gt; Alter).` : `<br>Alias added: ${res.aliases.items.map((x) => esc(x.name) + ' → ' + esc(x.alias)).join('; ')}.`) : ''}
-    ${res.checks.length ? `<br>Read-back differs: ${res.checks.map(esc).join('; ')} — check the voucher in Tally.` : ' Read back from Tally and it matches.'}</div>${saleHtml}`;
-  piShow(`BOE ${d.boe.be_no} posted as voucher ${res.voucherNumber}${sl?.created ? ` and sale ${sl.number}` : ''}.`, res.checks.length || (sl && (!sl.created || sl.checks.length)) ? 'err' : 'info');
+    ${res.checks.length ? `<br>Read-back differs: ${res.checks.map(esc).join('; ')} — check the voucher in Tally.` : ' Read back from Tally and it matches.'}</div>${saleHtml}${piHzResultHtml(res.hz, d)}`;
+  const hzr = res.hz;
+  piShow(`BOE ${d.boe.be_no} posted as voucher ${res.voucherNumber}${sl?.created ? ` and sale ${sl.number}` : ''}${hzr?.created ? ` and Headphone Zone purchase ${hzr.number}` : ''}.`, res.checks.length || (sl && (!sl.created || sl.checks.length)) || (hzr && (!hzr.created || hzr.checks.length)) ? 'err' : 'info');
   if ($('pi-sale-retry')) $('pi-sale-retry').onclick = () => piSaleRetry(d);
+  if ($('pi-hz-retry')) $('pi-hz-retry').onclick = () => piHzRetry(d);
 }
 
 // The sale alone, after the purchase went in but the sale did not (or was unticked).
@@ -3193,7 +3250,7 @@ async function piSaleRetry(d, btnId = 'pi-sale-retry') {
   if (btnId === 'pi-sale-only' && !confirm(`Create ONLY the sale to Headphone Zone for BOE ${d.boe.be_no} in ${d.company}?\n\n${d.sale.number}, dated ${fmtDate(d.sale.date)}: ₹${inr2(d.sale.sale?.party)} (taxable ₹${inr2(d.sale.sale?.taxable)}), ${piOptional ? 'as an OPTIONAL voucher' : 'as a REGULAR voucher — it affects the books'}.\n\nThe items are those of purchase ${d.sale.purchase.number}, already in Tally.`)) return back();
   try {
     const r = await fetch('/api/pi/post-sale', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ be_no: d.boe.be_no, expectedCompany: d.company, choices: piChoicesPayload(), saleDate: piSaleDate, saleForce: piSaleForce, optional: piOptional }) });
+      body: JSON.stringify({ be_no: d.boe.be_no, expectedCompany: d.company, choices: piChoicesPayload(), saleDate: piSaleDate, saleForce: piSaleForce, optional: piOptional, hzChoices: piHzChoices }) });
     const res = await r.json();
     if (!r.ok) { back(); return piShow(res.error || 'could not post the sale', 'err'); }
     const sl = res.sale;
@@ -3201,10 +3258,31 @@ async function piSaleRetry(d, btnId = 'pi-sale-retry') {
     piShow(`Sale ${sl.number} posted (₹${inr2(sl.amount)})${sl.checks.length ? ` — but the read-back differs: ${sl.checks.join('; ')}` : ' and read back from Tally.'}`, sl.checks.length ? 'err' : 'info');
     const done = `<div class="problem" style="background:#dcfce7;color:#14532d"><b>Sale to Headphone Zone: ${esc(sl.number)}</b> — ₹${inr2(sl.amount)}${sl.optional ? ', <b>Optional</b>' : ''}.${sl.checks.length ? ` Read-back differs: ${sl.checks.map(esc).join('; ')}` : ' Read back from Tally and it matches.'}</div>`;
     const host = btn.closest('.problem') || btn.closest('.panel');
-    if (host) host.outerHTML = done; else btn.insertAdjacentHTML('afterend', done);
+    const hzDone = piHzResultHtml(res.hz, d);
+    if (host) host.outerHTML = done + hzDone; else btn.insertAdjacentHTML('afterend', done + hzDone);
+    if ($('pi-hz-retry')) $('pi-hz-retry').onclick = () => piHzRetry(d);
   } catch (err) { back(); piShow(err.message, 'err'); }
 }
 
+
+// The purchase in Headphone Zone alone, after the sale went in but the purchase did not (or was unticked).
+async function piHzRetry(d, btnId = 'pi-hz-retry') {
+  const btn = $(btnId), label = btn.textContent; btn.disabled = true; btn.textContent = 'Posting the purchase…';
+  const back = () => { btn.disabled = false; btn.textContent = label; };
+  const h = d.hz;
+  if (btnId === 'pi-hz-only' && !confirm(`Create ONLY the purchase in ${h.company} for the sale ${h.number}?\n\nFrom ${h.template?.party || 'Ferrari Video'}, dated ${fmtDate(h.date)}: ₹${inr2(h.amount)}, ${h.optional ? 'as an OPTIONAL voucher' : 'as a REGULAR voucher — it affects the books'}.${h.newItems?.length ? `\n\n${h.newItems.length} NEW stock item(s) will be created there first:\n${h.newItems.map((n) => `• ${n.name}  [${n.group} / ${n.category}]`).join('\n')}` : ''}`)) return back();
+  try {
+    const r = await fetch('/api/pi/post-hz', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ be_no: d.boe.be_no, expectedCompany: d.company, choices: piChoicesPayload(), saleDate: piSaleDate, saleForce: piSaleForce, hzChoices: piHzChoices }) });
+    const res = await r.json();
+    if (!r.ok) { back(); return piShow(res.error || 'could not post the purchase', 'err'); }
+    const hz = res.hz;
+    if (!hz.created) { back(); return piShow(`The purchase in Headphone Zone was not made: ${hz.error}`, 'err'); }
+    piShow(`Purchase ${hz.number} posted in Headphone Zone (₹${inr2(hz.amount)})${hz.checks.length ? ` — but the read-back differs: ${hz.checks.join('; ')}` : ' and read back.'}`, hz.checks.length ? 'err' : 'info');
+    const host = btn.closest('.problem') || btn.closest('.panel');
+    if (host) host.outerHTML = piHzResultHtml(hz, d); else btn.insertAdjacentHTML('afterend', piHzResultHtml(hz, d));
+  } catch (err) { back(); piShow(err.message, 'err'); }
+}
 
 function piExcel(ev) {
   const d = piData; if (!d) return;
