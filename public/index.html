@@ -3025,15 +3025,15 @@ function piSaleHtml(d) {
   </div>`;
 }
 const piSaleBlocks = () => piData?.sale && !piData.sale.done && piSaleOn && !piData.sale.ok;
-const piHzBlocks = () => piData?.hz && !piData.sale?.done && piSaleOn && piHzOn && !piData.hz.ok && !piData.hz.skipped;
+const piHzBlocks = () => piData?.hz && !piData.hz.only && piSaleOn && piHzOn && !piData.hz.ok && !piData.hz.skipped;
 
 // FV only: the purchase Headphone Zone books for that sale (lib/hzpurchase.mjs) — the same goods, rates and tax, posted in the Headphone Zone company right after the sale.
 function piHzHtml(d) {
   const h = d.hz, s = d.sale; if (!h || !s) return '';
-  const only = Boolean(s.done);   // the sale is in Tally already: the purchase can be made alone
+  const only = Boolean(h.only);   // the sale is in Tally already (from this app or typed by hand): its purchase is checked, and can be made alone
   if (!only && !piSaleOn) return '';   // no sale, no purchase
   if (h.skipped) return '';   // the sale panel says what is wrong
-  if (h.done) return `<div class="panel" style="font-size:13px"><b>Purchase in Headphone Zone:</b> already booked as <b>${esc(h.done.number)}</b> (${cnTallyDate(h.done.date)}${h.done.optional ? ', Optional' : ''}).</div>`;
+  if (h.done) return `<div class="panel" style="font-size:13px"><b>Purchase in Headphone Zone:</b> already booked as <b>${esc(h.done.number)}</b> (${cnTallyDate(h.done.date)}${h.done.optional ? ', Optional' : ''}) for the sale to Headphone Zone ${esc(h.sale?.number || h.number)}${h.done.byAmount ? ` — found by party and amount: its reference is "${esc(h.done.reference || '')}"` : ''}. Nothing to do.</div>`;
   const t = h.template;
   const probs = h.problems?.length ? `<div class="problem bad"><b>The purchase in Headphone Zone cannot be made yet:</b><ul>${h.problems.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';
   const warns = h.warnings?.length ? `<div class="problem warn"><ul>${h.warnings.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></div>` : '';

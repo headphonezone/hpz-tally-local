@@ -2327,18 +2327,39 @@ function hzMastersFor(hz) {
   if (!S.piHzMasters || S.piHzMasters.company !== hz || Date.now() - S.piHzMasters.at > 5 * 60e3) S.piHzMasters = { company: hz, at: Date.now() };
   return S.piHzMasters;
 }
-async function piHz(p, hzChoices = {}) {
+// The FV sale(s) of this BOE already in Tally, however they were made: the one this app posted, and any sale holding the same items
+// and quantities (typed by hand in Tally). Each: { number, date (yyyymmdd), masterId, byApp }.
+async function knownSales(p) {
+  const s = p.sale, out = [];
+  const row = pu.postedSale(p.code, p.boe.be_no);
+  if (row?.master_id) out.push({ number: row.voucher_number, date: row.voucher_date, masterId: row.master_id, byApp: true });
+  for (const e of s?.existingSales || []) {
+    if (out.some((k) => k.number === e.number)) continue;
+    const hit = (await salesWithParty(e.date, e.date)).find((v) => v.number === e.number && !v.cancelled);
+    if (hit) out.push({ number: hit.number, date: hit.date, masterId: hit.masterId, byApp: false });
+  }
+  return out;
+}
+async function piHz(p, hzChoices = {}, saleForce = false) {
   const s = p.sale;
   const out = { ok: false, only: false, skipped: false, problems: [], warnings: [] };
   if (!s) return null;
   try {
-    let view;
-    if (s.done) {
+    let view, prep0 = null;
+    const known = s.done || (s.existingSales?.length && !saleForce) ? await knownSales(p) : [];   // forcing another sale: its purchase is the new sale's
+    if (known.length) {
+      // The sale is in Tally already: check Headphone Zone for ITS purchase (whoever typed it), else offer to make it from that sale.
       out.only = true;
-      const row = pu.postedSale(p.code, p.boe.be_no);
-      const full = row?.master_id ? await readSaleFull(row.master_id, row.voucher_date) : null;
-      if (!full) { out.problems.push(`could not read the sale ${s.done.number} back from Tally to copy it`); return out; }
-      view = hzp.saleViewFromVoucher(full);
+      const hz0 = await hzCompanyName();
+      for (const k of known) {
+        const full = await readSaleFull(k.masterId, k.date);
+        if (!full) { out.problems.push(`could not read the sale ${k.number} back from Tally to copy it`); continue; }
+        const v = hzp.saleViewFromVoucher(full);
+        const prep = await hzp.prepareHz(v, { fvCompany: p.company, hzCompany: hz0, masters: hz0 ? hzMastersFor(hz0) : {}, saved: pu.hzItemMap(), choices: hzChoices || {} });
+        if (!view || (prep.done && !prep0?.done)) { view = v; prep0 = prep; out.sale = { number: k.number, date: k.date, byApp: k.byApp }; }
+        if (prep.done) break;
+      }
+      if (!view) return out;
     } else if (s.ok && s.sale) {
       view = hzp.saleViewFromComputed({ number: s.number, date: ymd8(s.date), sale: s.sale, template: s.template });
     } else {
@@ -2346,7 +2367,7 @@ async function piHz(p, hzChoices = {}) {
       return out;
     }
     const hz = await hzCompanyName();
-    const prep = await hzp.prepareHz(view, { fvCompany: p.company, hzCompany: hz, masters: hz ? hzMastersFor(hz) : {}, saved: pu.hzItemMap(), choices: hzChoices || {} });
+    const prep = prep0 || await hzp.prepareHz(view, { fvCompany: p.company, hzCompany: hz, masters: hz ? hzMastersFor(hz) : {}, saved: pu.hzItemMap(), choices: hzChoices || {} });
     const t = prep.template;
     return { ...out, ok: prep.ok, company: prep.company, number: view.number, date: view.date, optional: view.optional, problems: prep.problems, warnings: prep.warnings, done: prep.done,
       amount: view.party, taxable: view.taxable, cgst: view.cgst, sgst: view.sgst, tds: view.tds, rounding: view.rounding,
@@ -2374,7 +2395,7 @@ async function piPrepare(beNo, want = '', choices = {}, { saleDate = '', saleFor
     const end = new Date(`${be}T00:00:00Z`); end.setUTCDate(end.getUTCDate() + 120);
     await periodGuard([end.toISOString().slice(0, 10), gst.istToday()].sort()[0]);
   }
-  if (p.code === 'FV') { p.sale = await piSale(p, saleDate, saleForce); p.hz = await piHz(p, hzChoices); }
+  if (p.code === 'FV') { p.sale = await piSale(p, saleDate, saleForce); p.hz = await piHz(p, hzChoices, saleForce); }
   return p;
 }
 
@@ -2600,10 +2621,11 @@ async function handlePurchase(url, req, res) {
       S.piMasters = null; S.piHzMasters = null;
       const pr = await piPrepare(b.be_no, b.expectedCompany || '', b.choices, { saleDate: b.saleDate, saleForce: Boolean(b.saleForce), hzChoices: b.hzChoices });
       if (pr.code !== 'FV') return json(res, 409, { error: 'The purchase in Headphone Zone follows a sale made in Ferrari Video only.' });
-      if (!pr.sale?.done) return json(res, 409, { error: `The sale to Headphone Zone for BOE ${pr.boe.be_no} was not made from this app, so there is nothing to copy — post the purchase (with the sale) instead.` });
-      if (!pr.hz?.ok) return json(res, 409, { error: `The purchase in Headphone Zone cannot be made: ${pr.hz?.problems?.join('; ') || 'no purchase'}` });
-      const row = pu.postedSale(pr.code, pr.boe.be_no);
-      return json(res, 200, { hz: await piPostHz(pr, { number: row.voucher_number, date: row.voucher_date, masterId: row.master_id }, b.hzChoices) });
+      if (!pr.hz?.only || !pr.hz.sale) return json(res, 409, { error: `There is no sale to Headphone Zone for BOE ${pr.boe.be_no} in Tally yet, so there is nothing to copy — post the purchase (with the sale) instead.` });
+      if (!pr.hz.ok) return json(res, 409, { error: `The purchase in Headphone Zone cannot be made: ${pr.hz.problems?.join('; ') || 'no purchase'}` });
+      const sale = (await knownSales(pr)).find((k) => k.number === pr.hz.sale.number);
+      if (!sale) return json(res, 409, { error: `The sale ${pr.hz.sale.number} could not be found in Tally again` });
+      return json(res, 200, { hz: await piPostHz(pr, sale, b.hzChoices) });
     } catch (err) { return json(res, err.status || 502, { error: err.message }); }
     finally { piBusy = false; }
   }

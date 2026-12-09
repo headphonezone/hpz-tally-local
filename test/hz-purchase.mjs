@@ -230,4 +230,15 @@ const newView = (o = {}) => ({ ...v203, number: 'FVC/26-27/0207', date: '2026120
   const known = await prepareHz(kzView, { fvCompany: 'FV', hzCompany: 'HZ', io: kzIo, saved: new Map([[fvKz.item, hzNames[0]]]) });
   assert.deepEqual(known.problems, []); assert.match(known.warnings.join(), /booked as "KZ - Vader - Pro - 3/);
 }
+// --- a purchase typed by hand with the wrong or no reference is still found, by party + exact amount
+{
+  const typed = { ...hdr203, reference: '0203', masterId: '999' };   // HPZ #98 style: reference is not the FV number
+  const io = stub({ hzPurchases: async () => [typed] }).io;
+  const f = await prepareHz({ ...v203 }, { fvCompany: 'FV', hzCompany: 'HZ', io });
+  assert.equal(f.ok, false); assert.equal(f.done.byAmount, true); assert.equal(f.done.reference, '0203');
+  assert.match(f.problems.join(), /already in Headphone Zone as purchase .* its reference is "0203", not FVC\/26-27\/0203/);
+  // a different amount is not mistaken for it
+  const g = await prepareHz({ ...v203, party: v203.party + 1 }, { fvCompany: 'FV', hzCompany: 'HZ', io });
+  assert.equal(g.done, null);
+}
 console.log('hz-purchase: all checks passed');
