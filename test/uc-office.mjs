@@ -47,4 +47,10 @@ const c = computeSalesOrder(by.M1);
 assert.ok(c.ok, c.problems.join('; '));
 assert.equal(buildSalesVoucher({ voucherNumber: 'M1', date: '20261103', note: c.note }).allinventoryentries[0].batchallocations[0].godownname, 'Home Location');
 
+// Mode/Terms of Payment = Unicommerce's Payment Method (COD / PREPAID), upper-cased; left out when the report gives none.
+const pm = (m) => { const o = groupOrders([line('P1', 'WAREHOUSE', { 'Payment Method': m })])[0]; const n = computeSalesOrder(o).note; return buildSalesVoucher({ voucherNumber: 'P1', date: '20261210', note: n }).basicduedateofpymt; };
+assert.equal(pm('PREPAID'), 'PREPAID');
+assert.equal(pm(' cod '), 'COD');
+assert.equal(pm(''), undefined);
+
 console.log('uc-office: ok');
