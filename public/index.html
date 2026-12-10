@@ -3555,7 +3555,7 @@ async function pgStatus() {
 $('pg-run').onclick = async () => {
   const f = $('pg-file').files[0];
   if (!f) return pgShow('Choose the gateway report first.', 'err');
-  if (f.size > 60e6) return pgShow('That file is too large (over 60 MB).', 'err');
+  if (f.size > 150e6) return pgShow('That file is too large (over 150 MB) — try a shorter date range.', 'err');
   // Show life straight away: the first minutes (reading and sending a big file) used to show nothing.
   pgT0 = Date.now(); $('pg-run').disabled = true;
   const sizeTxt = `${f.name} (${(f.size / 1e6).toFixed(1)} MB)`;
