@@ -1,7 +1,7 @@
 // node test/gateway.mjs — the Payment Gateway match and journal rows on made-up reports (no Shopify, no Tally).
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { keyOf as keyOfT } from '../lib/billref.mjs';
+import { keyOf as keyOfT, scanWindows as scanWindowsT } from '../lib/billref.mjs';
 import * as gw from '../lib/gateway.mjs';
 import { indexOrders, normaliseOrder } from '../lib/shopify.mjs';
 
@@ -274,5 +274,29 @@ await assert.rejects(gw.parseFile('cashfree', await book([['Event Type', 'Sale T
   assert.equal(sus.length, 1); assert.equal(sus[0].ledgerentries[1].billallocations[0].name, '1001'); assert.equal(sus[0].narration, '');
   assert.equal(res.rows[0].suspenseNo, sus[0].vouchernumber, 'the row says which Suspense journal went with it');
   const lastLine = out.map((v) => v.vouchernumber); assert.equal(new Set(lastLine).size, 3, 'three journals, three numbers');
+}
+// --- posting speed: invoice days limited to the orders' dates; one read-back for several accepted batches
+{
+  assert.deepEqual(scanWindowsT(['20261207', '20261208', '20261001']), [['20260928', '20261008'], ['20261204', '20261215']], 'two clusters, each padded 3 before / 7 after');
+  assert.deepEqual(scanWindowsT(['20261207', '20261218']), [['20261204', '20261225']], 'windows closer than 10 days are merged');
+  assert.deepEqual(scanWindowsT(['bad', '', undefined].filter(Boolean)), []);
+  const st = [], asked = []; let reads = 0;
+  const mk = (n) => Array.from({ length: n }, (_, i) => prow('payment', 'sp' + i, 'a@x.com', String(2000 + i), 10 + i, { id: i + 1, orderDate: i % 2 ? '2026-10-20' : '2026-10-22' }));
+  const deps = { ...fakeDeps, journalsInRange: async (f, t) => { reads++; return st.filter((x) => x.date >= f && x.date <= t); },
+    invoiceBills: async (p, o) => { asked.push(o); return new Map(); },
+    importVouchers: async (vs) => { for (const v of vs) st.push({ no: v.vouchernumber, date: v.date, narration: v.narration, cancelled: false, optional: false,
+      lines: v.ledgerentries.map((l) => ({ ledger: l.ledgername, amount: Number(l.amount), bills: (l.billallocations || []).map((b) => ({ name: b.name, type: b.billtype, amount: Number(b.amount) })) })) });
+      return { status: '1', data: { import_result: { created: vs.length, errors: 0, exceptions: 0 } } }; } };
+  const rows = mk(130);   // 6 batches of 25 on one day
+  const big = await gw.postJournals('razorpay', { commission: 0, rows }, deps, { company: 'Co', commission: false });
+  assert.equal(big.posted, 130); assert.deepEqual(big.errors, []);
+  assert.deepEqual(asked[0].dates.slice(0, 2), ['20261022', '20261020'], 'the invoice look-up gets the orders\' dates');
+  assert.ok(reads <= 1 + 1 + 1, `tally check + one read-back for the day, not one per batch (reads: ${reads})`);
+  // a reply that does not say "all created" is read back at once and stops the run
+  st.length = 0; reads = 0; let n = 0;
+  const flaky = { ...deps, importVouchers: async (vs) => { n++; if (n === 2) return { status: '0', error_list: ['Ledger missing'] }; return deps.importVouchers(vs); } };
+  const stop = await gw.postJournals('razorpay', { commission: 0, rows: mk(130) }, flaky, { company: 'Co', commission: false });
+  assert.equal(stop.posted, 25, 'the first batch is verified when the second fails'); assert.match(stop.errors[0], /were not posted — Ledger missing/);
+  assert.equal(n, 2, 'nothing after the failed batch was sent');
 }
 console.log('gateway: all checks passed');

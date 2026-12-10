@@ -28,7 +28,7 @@ import * as pu from './lib/purchase.mjs';
 import * as hzp from './lib/hzpurchase.mjs';
 import * as cod from './lib/cod.mjs';
 import { journalsInRange, ledgersBillWise, billsInRange } from './lib/tally.mjs';
-import { indexInvoices, indexNewRefJournals, keyOf as billKey, invoiceBillType } from './lib/billref.mjs';
+import { indexInvoices, indexNewRefJournals, keyOf as billKey, invoiceBillType, scanWindows } from './lib/billref.mjs';
 import * as gw from './lib/gateway.mjs';
 import * as ov from './lib/overview.mjs';
 import * as shopify from './lib/shopify.mjs';
@@ -2825,11 +2825,19 @@ async function pgTally(R) {
 }
 
 // Sales invoices / payment journals of the open company's year so far, for the New Ref / Agst Ref choice (lib/billref.mjs).
-async function billScan(kind, onProgress) {
+async function billScan(kind, onProgress, dates = null) {
   const p = await companyPeriod();
   if (!p?.from) throw new Error('the open company period could not be read');
   const today = p.currentDate || new Date().toISOString().slice(0, 10).replace(/-/g, '');
-  return billsInRange(kind, p.from, p.to && p.to < today ? p.to : today, { onProgress });
+  const to = p.to && p.to < today ? p.to : today;
+  if (!dates?.length) return billsInRange(kind, p.from, to, { onProgress });
+  // Only the days around `dates` (a gateway file's order dates): the whole year is ~9 minutes of invoices.
+  const rows = [];
+  for (const [a, b] of scanWindows(dates)) {
+    const from = a < p.from ? p.from : a, end = b > to ? to : b;
+    if (from <= end) rows.push(...await billsInRange(kind, from, end, { onProgress }));
+  }
+  return rows;
 }
 
 const pgLog = (what, sent, reply) => {
@@ -2848,7 +2856,7 @@ async function pgPost(optional, only, commission, review = false, suspense = fal
     if (R.company && company !== R.company) throw new Error('This report was checked for "' + R.company + '" but Tally has "' + company + '" in front. Bring "' + R.company + '" to the front in Tally, then post.');
     const deps = { journalsInRange, ledgersBillWise, existingLedgers, allLedgerNamesByLower, importVouchers,
       yearMaxJournal: cod.yearMaxJournal, journalNumbersTaken: cod.journalNumbersTaken, forgetJournalMax: cod.forgetJournalMax,
-      invoiceBills: async (progress) => indexInvoices(await billScan('Sales', progress)),
+      invoiceBills: async (progress, opts) => indexInvoices(await billScan('Sales', progress, opts?.dates)),
       createLedgers: (specs) => importMasters(specs.map((x) => ucsales.buildCustomerLedger(x))) };
     outcome = await gw.postJournals(R.gateway, R, deps, { optional, company, only, commission, review, suspense, log: pgLog, onProgress: (p) => Object.assign(S.pgJob, p) });
   } catch (err) {
