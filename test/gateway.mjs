@@ -1,6 +1,7 @@
 // node test/gateway.mjs — the Payment Gateway match and journal rows on made-up reports (no Shopify, no Tally).
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
+import { keyOf as keyOfT } from '../lib/billref.mjs';
 import * as gw from '../lib/gateway.mjs';
 import { indexOrders, normaliseOrder } from '../lib/shopify.mjs';
 
@@ -244,4 +245,34 @@ assert.equal(bad.posted, 0); assert.equal(bad.failed, 1); assert.match(bad.error
 // --- bad files
 await assert.rejects(gw.parseFile('razorpay', await book([['a', 'b'], [1, 2]]), 'x.xlsx'), /does not look like a Razorpay/);
 await assert.rejects(gw.parseFile('cashfree', await book([['Event Type', 'Sale Type'], ['PAYMENT', 'CREDIT']]), 'x.xlsx'), /no column: Customer Email/);
+// --- the shortfall goes to Razorpay Suspense (as the accounts book it): Dr Suspense / Cr customer, Agst Ref the order
+{
+  // match(): a payment found by its payment id, a little under Shopify's amount -> `suspense`; over 1%, over-paid, refunds and e-mail-only matches -> none
+  const pay = (id, amt) => ({ kind: 'payment', date: '2026-10-28', ref: id, amount: amt, email: 'a@x.com', entity: 'payment' });
+  const sm = gw.match({ gateway: 'razorpay', rows: [pay('pay_A', 995), pay('pay_A', 1005), pay('pay_A', 900)] }, idx);
+  assert.deepEqual(sm.map((r) => [r.status, r.suspense]), [['review', 5], ['review', undefined], ['review', undefined]], '0.5% short -> 5 to suspense; over-paid and 10% short -> a person');
+  assert.match(sm[0].problem, /the ₹5 short goes to Razorpay Suspense/);
+  assert.equal(gw.match({ gateway: 'cashfree', rows: [pay('pay_A', 995)] }, idx)[0].suspense, undefined, 'Cashfree has no suspense ledger');
+  // buildJournal: the shape the accounts use
+  const j = gw.buildJournal({ number: 7, date: '20261028', ledger: 'a@x.com', billWise: true, bill: '1001', narration: '', amount: 5, kind: 'suspense', receivable: 'Razorpay Payment Receivable', suspense: 'Razorpay Suspense' });
+  assert.deepEqual(j.ledgerentries.map((l) => [l.ledgername, l.amount, l.isdeemedpositive]), [['Razorpay Suspense', '-5.00', true], ['a@x.com', '5.00', false]]);
+  assert.deepEqual(j.ledgerentries[1].billallocations, [{ name: '1001', billtype: 'Agst Ref', amount: '5.00' }]); assert.equal(j.narration, '');
+  // posting: payment + suspense journal together, read back; skipped when the invoice is not in Tally
+  const st = [], out = [];
+  const deps = { ...fakeDeps, journalsInRange: async (f, t) => st.filter((x) => x.date >= f && x.date <= t),
+    invoiceBills: async () => new Map([[keyOfT('a@x.com', '1001'), { type: 'New Ref', date: '20261001' }]]),
+    importVouchers: async (vs) => { for (const v of vs) { out.push(v); st.push({ no: v.vouchernumber, date: v.date, narration: v.narration, cancelled: false, optional: Boolean(v.isoptional),
+      lines: v.ledgerentries.map((l) => ({ ledger: l.ledgername, amount: Number(l.amount), bills: (l.billallocations || []).map((b) => ({ name: b.name, type: b.billtype, amount: Number(b.amount) })) })) }); } return { status: '1' }; } };
+  const rep3 = { commission: 0, rows: [prow('payment', 'pay_S1', 'a@x.com', '1001', 995, { id: 1, status: 'review', suspense: 5 }), prow('payment', 'pay_S2', 'a@x.com', '1002', 495, { id: 2, status: 'review', suspense: 5 })] };
+  const none = await gw.postJournals('razorpay', rep3, { ...deps, importVouchers: deps.importVouchers }, { company: 'Co', review: true, suspense: false });
+  assert.equal(none.suspense.posted, 0); assert.equal(out.length, 2, 'without the option only the two payments');
+  out.length = 0; st.length = 0;
+  const res = await gw.postJournals('razorpay', rep3, deps, { company: 'Co', review: true, suspense: true });
+  assert.deepEqual(res.errors, []); assert.equal(res.posted, 2); assert.equal(res.suspense.posted, 1, 'pay_S1 settles an invoice that is in Tally');
+  assert.deepEqual(res.suspense.skipped.map((x) => [x.ref, x.amount]), [['pay_S2', 5]], 'pay_S2: no invoice for order 1002 yet -> left to a person');
+  const sus = out.filter((v) => v.ledgerentries.some((l) => l.ledgername === 'Razorpay Suspense'));
+  assert.equal(sus.length, 1); assert.equal(sus[0].ledgerentries[1].billallocations[0].name, '1001'); assert.equal(sus[0].narration, '');
+  assert.equal(res.rows[0].suspenseNo, sus[0].vouchernumber, 'the row says which Suspense journal went with it');
+  const lastLine = out.map((v) => v.vouchernumber); assert.equal(new Set(lastLine).size, 3, 'three journals, three numbers');
+}
 console.log('gateway: all checks passed');
