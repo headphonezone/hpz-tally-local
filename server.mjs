@@ -2880,6 +2880,7 @@ async function pgPost(optional, only, commission, review = false, suspense = fal
       + (o.commissions ? ', and ' + o.commissions + ' commission journal' + (o.commissions === 1 ? '' : 's') : '')
       + (o.suspense?.posted ? ', and ' + o.suspense.posted + ' Suspense journal' + (o.suspense.posted === 1 ? '' : 's') + ' for the shortfall' : '') + '.'
       + (o.suspense?.skipped?.length ? ' ' + o.suspense.skipped.length + ' shortfall(s) NOT booked to Suspense (' + o.suspense.skipped.slice(0, 2).map((x) => x.ref + ' ₹' + x.amount + ': ' + x.reason).join('; ') + (o.suspense.skipped.length > 2 ? '…' : '') + ').' : '')
+      + (o.refused?.length ? ' ' + o.refused.length + ' REFUSED by Tally (the others were posted): ' + o.refused.slice(0, 3).map((x) => x.ref + ' ₹' + x.amount).join(', ') + (o.refused.length > 3 ? '…' : '') + '.' : '')
       + (o.ledgersCreated ? ' ' + o.ledgersCreated + ' customer ledger(s) created in Tally.' : '')
       + (o.alreadyThere ? ' ' + o.alreadyThere + ' were already in Tally.' : '')
       + (o.notPostable ? ' ' + o.notPostable + ' not posted (to review or not found).' : '')
