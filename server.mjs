@@ -2838,7 +2838,7 @@ const pgLog = (what, sent, reply) => {
 
 // Post the matched rows Tally does not have yet. Holds the Tally-busy flag for the whole run; the rows are checked again
 // first (nothing is posted twice) and every batch is read back from Tally before the next one is sent.
-async function pgPost(optional, only, commission, review = false) {
+async function pgPost(optional, only, commission, review = false, suspense = false) {
   const R = S.pgReport;
   S.pgJob = { running: true, message: 'Starting…', error: '' };
   pgBusy = true;
@@ -2850,7 +2850,7 @@ async function pgPost(optional, only, commission, review = false) {
       yearMaxJournal: cod.yearMaxJournal, journalNumbersTaken: cod.journalNumbersTaken, forgetJournalMax: cod.forgetJournalMax,
       invoiceBills: async (progress) => indexInvoices(await billScan('Sales', progress)),
       createLedgers: (specs) => importMasters(specs.map((x) => ucsales.buildCustomerLedger(x))) };
-    outcome = await gw.postJournals(R.gateway, R, deps, { optional, company, only, commission, review, log: pgLog, onProgress: (p) => Object.assign(S.pgJob, p) });
+    outcome = await gw.postJournals(R.gateway, R, deps, { optional, company, only, commission, review, suspense, log: pgLog, onProgress: (p) => Object.assign(S.pgJob, p) });
   } catch (err) {
     pgBusy = false;
     S.pgJob = { running: false, message: '', error: err.message };
@@ -2869,7 +2869,9 @@ async function pgPost(optional, only, commission, review = false) {
   }
   S.pgJob = { running: false, error: errText,
     message: 'Posted ' + o.posted + ' journal(s)' + (o.firstNo ? ' (' + o.firstNo + (o.lastNo !== o.firstNo ? '–' + o.lastNo : '') + ')' : '') + (optional ? ', as Optional' : '')
-      + (o.commissions ? ', and ' + o.commissions + ' commission journal' + (o.commissions === 1 ? '' : 's') : '') + '.'
+      + (o.commissions ? ', and ' + o.commissions + ' commission journal' + (o.commissions === 1 ? '' : 's') : '')
+      + (o.suspense?.posted ? ', and ' + o.suspense.posted + ' Suspense journal' + (o.suspense.posted === 1 ? '' : 's') + ' for the shortfall' : '') + '.'
+      + (o.suspense?.skipped?.length ? ' ' + o.suspense.skipped.length + ' shortfall(s) NOT booked to Suspense (' + o.suspense.skipped.slice(0, 2).map((x) => x.ref + ' ₹' + x.amount + ': ' + x.reason).join('; ') + (o.suspense.skipped.length > 2 ? '…' : '') + ').' : '')
       + (o.ledgersCreated ? ' ' + o.ledgersCreated + ' customer ledger(s) created in Tally.' : '')
       + (o.alreadyThere ? ' ' + o.alreadyThere + ' were already in Tally.' : '')
       + (o.notPostable ? ' ' + o.notPostable + ' not posted (to review or not found).' : '')
@@ -2910,7 +2912,7 @@ async function handlePg(url, req, res) {
     const review = Boolean(b.includeReview);   // rows marked "review" may be posted when ticked
     const n = R.rows.filter((r) => only.has(r.id) && (r.status === 'matched' || (review && r.status === 'review')) && r.tally?.state === 'missing').length;
     if (!n && !commission) return json(res, 409, { error: 'Nothing to post: tick the rows to post (matched rows that are not in Tally yet' + (review ? '' : ', or allow the rows marked review') + ')' });
-    pgPost(Boolean(b.optional), only, commission, review);
+    pgPost(Boolean(b.optional), only, commission, review, Boolean(b.suspense));
     return json(res, 202, { started: true, count: n });
   }
   if (p === '/check' && req.method === 'POST') {   // read Tally again for the report on screen (after posting, or when it was busy)

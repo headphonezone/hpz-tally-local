@@ -656,6 +656,7 @@
     <button id="pg-check" title="Read the journals in Tally again and mark what is booked">Check Tally</button>
     <label class="muted" style="font-size:12px" title="Optional vouchers do not touch the books until accepted in Tally"><input type="checkbox" id="pg-opt"> as Optional</label>
     <label class="muted" style="font-size:12px" title="Rows marked review (the e-mail or amount did not settle on one order) can then be ticked and posted. One with an order goes to that customer; one without goes to the customer named in the report, On Account. Look at the Notes column first."><input type="checkbox" id="pg-rev"> allow review rows</label>
+    <label class="muted" style="font-size:12px" id="pg-susp-l" hidden title="A payment found by its payment id that is a little LESS than Shopify's (up to 1%) gets a second journal: Dr Razorpay Suspense / Cr the customer, Agst Ref the order — as the accounts book it. Only when the order's invoice is already in Tally."><input type="checkbox" id="pg-susp" checked> book the shortfall (up to 1%) to Razorpay Suspense</label>
     <label class="muted" style="font-size:12px" id="pg-comm-l" hidden><input type="checkbox" id="pg-comm"> commission journal <span id="pg-comm-v"></span></label>
     <button id="pg-post" class="primary" disabled>Post selected to Tally</button>
     <span id="pg-sel" class="muted" style="font-size:12px"></span>
@@ -3600,6 +3601,7 @@ function pgPostBtn(running) {
   const d = pgData, checked = Boolean(d?.tally && !d.tally.error);
   const cm0 = checked ? d.tally.commission : null, comm = Boolean(cm0 && cm0.missing > 0);
   $('pg-comm-l').hidden = !comm;
+  $('pg-susp-l').hidden = pgData?.gateway !== 'razorpay';
   if (comm) $('pg-comm-v').textContent = `(${cm0.missing} day${cm0.missing === 1 ? '' : 's'}, ₹${inr(cm0.missingAmount)})`;
   const cm = comm && $('pg-comm').checked ? cm0.missing : 0, n = pgSel.size + cm;
   $('pg-post').textContent = n ? `Post ${n} to Tally` : 'Post selected to Tally';
@@ -3616,7 +3618,7 @@ function pgTallyLine(d) {
   return `<div>Tally (${t.journals} journals, ${fmtDate(t.from)} to ${fmtDate(t.to)}): <b>${t.booked}</b> already booked · <b>${t.missing}</b> not yet${t.twice ? ` · <span class="bad">${t.twice} booked more than once</span>` : ''}`
     + (c ? ` · commission journals: <b>${c.booked}</b> of ${c.days} day${c.days === 1 ? '' : 's'} booked${c.missing ? ` (<b>₹${inr(c.missingAmount)}</b> not yet)` : ''}` : '') + '</div>';
 }
-const pgDiffCell = (r) => r.diff ? `<span class="${r.diffOver ? 'bad' : ''}" style="${r.diffOver ? 'font-weight:700;background:#fee2e2;padding:1px 5px;border-radius:5px' : 'color:#b45309'}" title="${r.diffOver ? 'More than 1% away from Shopify' : 'Within 1% of Shopify'}">${r.diff > 0 ? '+' : '−'}${inr(Math.abs(r.diff))}${r.diffPct == null ? '' : `<br>${r.diff > 0 ? '+' : '−'}${Math.abs(r.diffPct)}%`}</span><div class="muted" style="font-size:11px">Shopify ${inr(r.shopifyAmount)}</div>` : '';
+const pgDiffCell = (r) => r.diff ? `<span class="${r.diffOver ? 'bad' : ''}" style="${r.diffOver ? 'font-weight:700;background:#fee2e2;padding:1px 5px;border-radius:5px' : 'color:#b45309'}" title="${r.diffOver ? 'More than 1% away from Shopify' : 'Within 1% of Shopify'}">${r.diff > 0 ? '+' : '−'}${inr(Math.abs(r.diff))}${r.diffPct == null ? '' : `<br>${r.diff > 0 ? '+' : '−'}${Math.abs(r.diffPct)}%`}</span><div class="muted" style="font-size:11px">Shopify ${inr(r.shopifyAmount)}</div>${r.suspense ? `<div style="font-size:11px;color:#1e40af">→ Suspense ${inr(r.suspense)}${r.suspenseNo ? ` · journal ${esc(r.suspenseNo)}` : ''}</div>` : ''}` : '';
 const pgMatches = (r, q) => !q || [r.ref, r.orderNumber, r.email, r.problem, r.by, String(r.amount), inr(r.amount)].some((v) => String(v || '').toLowerCase().includes(q));
 function pgRender() {
   const d = pgData, rows = d?.rows || [], q = $('pg-q').value.trim().toLowerCase();
@@ -3659,9 +3661,9 @@ $('pg-excel').onclick = (ev) => {
 for (const [id, file, input] of [['pg-dl-journal', 'journal', 'pg-jn'], ['pg-dl-tax', 'tax', 'pg-tn'], ['pg-dl-lookup', 'lookup', 'pg-ln']])
   $(id).onclick = () => { location.href = `/api/pg/download?file=${file}&name=${encodeURIComponent($(input).value || file)}${$('pg-skip').checked ? '&skipBooked=1' : ''}`; };
 $('pg-post').onclick = async () => {
-  const ids = [...pgSel], rev = $('pg-rev').checked, nRev = (pgData.rows || []).filter((r) => pgSel.has(r.id) && r.status === 'review').length, opt = $('pg-opt').checked, comm = !$('pg-comm-l').hidden && $('pg-comm').checked, n = ids.length + (comm ? pgData.tally.commission.missing : 0);
-  if (!confirm(`Post ${n} journal${n === 1 ? '' : 's'} to Tally${opt ? ' as Optional vouchers' : ''}?\n\n${ids.length} ticked payment/refund row${ids.length === 1 ? '' : 's'}${nRev ? ` — ${nRev} of them marked REVIEW (not a sure match: check their Notes)` : ''}${comm ? ` and ${pgData.tally.commission.missing} commission journal${pgData.tally.commission.missing === 1 ? '' : 's'} (one per settlement day)` : ''}.\nTally is read again first, so nothing already booked is posted twice.`)) return;
-  const r = await fetch('/api/pg/post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ optional: opt, ids, commission: comm, includeReview: rev }) });
+  const ids = [...pgSel], rev = $('pg-rev').checked, nRev = (pgData.rows || []).filter((r) => pgSel.has(r.id) && r.status === 'review').length, opt = $('pg-opt').checked, comm = !$('pg-comm-l').hidden && $('pg-comm').checked, susp = !$('pg-susp-l').hidden && $('pg-susp').checked, nSusp = susp ? (pgData.rows || []).filter((r) => pgSel.has(r.id) && r.suspense > 0).length : 0, n = ids.length + (comm ? pgData.tally.commission.missing : 0);
+  if (!confirm(`Post ${n} journal${n === 1 ? '' : 's'} to Tally${opt ? ' as Optional vouchers' : ''}?\n\n${ids.length} ticked payment/refund row${ids.length === 1 ? '' : 's'}${nRev ? ` — ${nRev} of them marked REVIEW (not a sure match: check their Notes)` : ''}${comm ? ` and ${pgData.tally.commission.missing} commission journal${pgData.tally.commission.missing === 1 ? '' : 's'} (one per settlement day)` : ''}.${nSusp ? `\n\n${nSusp} of them are a little under Shopify's amount: each also gets a Suspense journal for the shortfall (Dr Razorpay Suspense / Cr the customer, Agst Ref the order) when its invoice is already in Tally.` : ''}\nTally is read again first, so nothing already booked is posted twice.`)) return;
+  const r = await fetch('/api/pg/post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ optional: opt, ids, commission: comm, includeReview: rev, suspense: susp }) });
   const d = await r.json();
   if (!r.ok) return pgShow(d.error || 'could not start posting', 'err');
   pgShow('Posting to Tally…', 'info');
