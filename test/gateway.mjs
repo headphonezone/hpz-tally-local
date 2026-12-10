@@ -1,7 +1,7 @@
 // node test/gateway.mjs — the Payment Gateway match and journal rows on made-up reports (no Shopify, no Tally).
 import assert from 'node:assert/strict';
 import ExcelJS from 'exceljs';
-import { keyOf as keyOfT } from '../lib/billref.mjs';
+import { keyOf as keyOfT, scanWindows as scanWindowsT } from '../lib/billref.mjs';
 import * as gw from '../lib/gateway.mjs';
 import { indexOrders, normaliseOrder } from '../lib/shopify.mjs';
 
@@ -199,7 +199,7 @@ assert.equal(again.posted, 0); assert.equal(again.alreadyThere, 4); assert.equal
 // Tally that drops a batch: the run stops and says so
 const drop = { ...fakeDeps, importVouchers: async () => ({ status: '0', error_list: ['Ledger missing'] }) };
 const bad = await gw.postJournals('cashfree', { commission: 0, rows: [prow('payment', 'cf1', 'c@x.com', '1010', 10, { date: '2026-10-27' })] }, drop, { company: 'Co' });
-assert.equal(bad.posted, 0); assert.equal(bad.failed, 1); assert.match(bad.errors[0], /were not posted — Ledger missing/);
+assert.equal(bad.posted, 0); assert.equal(bad.failed, 1); assert.match(bad.errors[0], /refused by Tally twice \(Ledger missing\)/); assert.equal(bad.refused.length, 1);
 
 // only the ticked rows (ids), and the commission only when asked
 {
@@ -284,5 +284,54 @@ await assert.rejects(gw.parseFile('cashfree', await book([['Event Type', 'Sale T
   assert.deepEqual(asked, [[['mail@x.com'], '2026-10-13', '2026-10-28']], 'one e-mail, the report dates less the look-back');
   assert.deepEqual([r.rows[0].status, r.rows[0].orderNumber, r.rows[0].by], ['matched', '777', 'e-mail + amount']);
   assert.equal(r.orders, 1);
+}
+// --- posting speed: invoice days limited to the orders' dates; one read-back for several accepted batches
+{
+  assert.deepEqual(scanWindowsT(['20261207', '20261208', '20261001']), [['20260928', '20261008'], ['20261204', '20261215']], 'two clusters, each padded 3 before / 7 after');
+  assert.deepEqual(scanWindowsT(['20261207', '20261218']), [['20261204', '20261225']], 'windows closer than 10 days are merged');
+  assert.deepEqual(scanWindowsT(['bad', '', undefined].filter(Boolean)), []);
+  const st = [], asked = []; let reads = 0;
+  const mk = (n) => Array.from({ length: n }, (_, i) => prow('payment', 'sp' + i, 'a@x.com', String(2000 + i), 10 + i, { id: i + 1, orderDate: i % 2 ? '2026-10-20' : '2026-10-22' }));
+  const deps = { ...fakeDeps, journalsInRange: async (f, t) => { reads++; return st.filter((x) => x.date >= f && x.date <= t); },
+    invoiceBills: async (p, o) => { asked.push(o); return new Map(); },
+    importVouchers: async (vs) => { for (const v of vs) st.push({ no: v.vouchernumber, date: v.date, narration: v.narration, cancelled: false, optional: false,
+      lines: v.ledgerentries.map((l) => ({ ledger: l.ledgername, amount: Number(l.amount), bills: (l.billallocations || []).map((b) => ({ name: b.name, type: b.billtype, amount: Number(b.amount) })) })) });
+      return { status: '1', data: { import_result: { created: vs.length, errors: 0, exceptions: 0 } } }; } };
+  const rows = mk(130);   // 6 batches of 25 on one day
+  const big = await gw.postJournals('razorpay', { commission: 0, rows }, deps, { company: 'Co', commission: false });
+  assert.equal(big.posted, 130); assert.deepEqual(big.errors, []);
+  assert.deepEqual(asked[0].dates.slice(0, 2), ['20261022', '20261020'], 'the invoice look-up gets the orders\' dates');
+  assert.ok(reads <= 1 + 1 + 1, `tally check + one read-back for the day, not one per batch (reads: ${reads})`);
+  // Tally stops an import at the first voucher it refuses and creates nothing after it (like the real one). Only that voucher is the
+  // problem: the rest of the batch and everything after it is still posted.
+  const tallyLike = (taken, alwaysBad = () => false) => {
+    const store = []; const calls = [];
+    return { store, calls, imp: async (vs) => {
+      calls.push(vs.map((v) => v.vouchernumber));
+      let created = 0, errors = 0, vch = '';
+      for (const v of vs) {
+        if (taken.has(v.vouchernumber) || store.some((x) => x.no === v.vouchernumber) || v.ledgerentries.some((l) => alwaysBad(l.ledgername))) { errors = 1; vch = ' ' + v.vouchernumber; break; }
+        store.push({ no: v.vouchernumber, date: v.date, narration: v.narration, cancelled: false, optional: false,
+          lines: v.ledgerentries.map((l) => ({ ledger: l.ledgername, amount: Number(l.amount), bills: (l.billallocations || []).map((x) => ({ name: x.name, type: x.billtype, amount: Number(x.amount) })) })) });
+        created++;
+      }
+      return errors ? { status: '0', error_list: [{ status: '1', data: { import_result: { created, errors, exceptions: 0, vchnumber: vch } } }] } : { status: '1', data: { import_result: { created, errors: 0, exceptions: 0 } } };
+    } };
+  };
+  // 1) a journal number that was taken since the numbers were read: only that voucher is re-sent, with a fresh number
+  const taken = new Set(['5001', '5002', '5003']);
+  const t1 = tallyLike(taken); let maxReads = 0;
+  const d1 = { ...deps, importVouchers: t1.imp, journalsInRange: async (f, t) => t1.store.filter((x) => x.date >= f && x.date <= t), yearMaxJournal: async () => (++maxReads === 1 ? 5000 : 5200), forgetJournalMax() {} };
+  const r1 = await gw.postJournals('razorpay', { commission: 0, rows: mk(60) }, d1, { company: 'Co', commission: false });
+  assert.deepEqual(r1.errors, []); assert.equal(r1.posted, 60, 'all 60 posted although the first number was taken'); assert.equal(r1.failed, 0); assert.equal(maxReads, 2, 'the numbers were read again once');
+  assert.ok(t1.store.every((x) => !taken.has(x.no)));
+  // 2) one voucher that Tally always refuses: reported, and the other 59 are posted
+  const t2 = tallyLike(new Set(), (name) => name === 'bad@x.com');
+  const d2 = { ...deps, importVouchers: t2.imp, journalsInRange: async (f, t) => t2.store.filter((x) => x.date >= f && x.date <= t), yearMaxJournal: async () => 7000, forgetJournalMax() {}, existingLedgers: async (n) => new Set(n), allLedgerNamesByLower: async () => new Map([['a@x.com', 'a@x.com'], ['bad@x.com', 'bad@x.com']]) };
+  const rows2 = mk(60); rows2[30] = prow('payment', 'spBad', 'bad@x.com', '9999', 77, { id: 31, orderDate: '2026-10-20' });
+  const r2 = await gw.postJournals('razorpay', { commission: 0, rows: rows2 }, d2, { company: 'Co', commission: false });
+  assert.equal(r2.posted, 59); assert.equal(r2.failed, 1); assert.deepEqual(r2.refused.map((x) => x.ref), ['spBad']);
+  assert.match(r2.errors[0], /spBad ₹77 was refused by Tally twice .* The others were posted/);
+  assert.equal(t2.store.length, 59);
 }
 console.log('gateway: all checks passed');
