@@ -124,7 +124,8 @@ assert.match(rec.rows[4].problem, /order total is ₹700/);
 // --- is it already in Tally? (a fake journal reader)
 const tjr = (no, date, narration, lines, extra = {}) => ({ no, date, narration, lines: lines.map(([ledger, amount]) => ({ ledger, amount, bills: [] })), cancelled: false, optional: false, ...extra });
 const seen = [];
-const fakeTally = { journalsInRange: async (f, t) => { seen.push([f, t]); return [
+const askedFor = new Set();
+const fakeTally = { journalsInRange: async (f, t, o) => { seen.push([f, t]); askedFor.add(o?.ledger); return [
   tjr('101', '20261028', 'pay_A', [['a@x.com', 1000], ['Razorpay Payment Receivable', -1000]]),            // the payment, booked
   tjr('102', '20261028', 'pay_B', [['b@x.com', 500], ['razorpay payment receivable', -500]]),             // booked twice
   tjr('103', '20261029', 'pay_B', [['b@x.com', 500], ['Razorpay Payment Receivable', -500]]),
@@ -141,6 +142,7 @@ assert.equal(tc.rows[0].tally.no, '101'); assert.equal(tc.rows[1].tally.times, 2
 assert.equal(tc.info.booked, 3); assert.equal(tc.info.missing, 4); assert.equal(tc.info.twice, 1);
 assert.equal(tc.info.commission.state, 'booked'); assert.equal(tc.info.commission.no, '106');
 assert.deepEqual(seen[0], ['20261028', '20261101'], 'five-day reads from the settlement date'); assert.equal(seen.length, 2, '28 Oct to 4 Nov in two reads');
+assert.deepEqual([...askedFor], ['Razorpay Payment Receivable'], 'only the journals on the gateway ledger are read, not every journal of the year');
 const left = await gw.buildFiles('razorpay', { commission: 12.5, commissionDate: '2026-10-28' }, tc.rows, { skipBooked: true, commissionBooked: true });
 assert.ok(left.journal.length > 0 && left.tax.length > 0);
 
