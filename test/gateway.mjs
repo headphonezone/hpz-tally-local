@@ -120,6 +120,10 @@ assert.equal(gw.orderNoIn('previous order id - #984286'), '984286'); assert.equa
 assert.deepEqual(rec.rows.map((r) => [r.status, r.orderNumber]), [['matched', '1001'], ['matched', '900'], ['unmatched', ''], ['matched', '900901'], ['review', '900901']]);
 assert.equal(rec.rows[3].by, 'order number in reference'); assert.equal(rec.rows[3].email, 'named@x.com');
 assert.match(rec.rows[4].problem, /order total is ₹700/);
+// the difference and its % of Shopify's amount: ₹50 against an order of ₹700 is 92.86% less
+assert.deepEqual([rec.rows[4].shopifyAmount, rec.rows[4].diff, rec.rows[4].diffPct], [700, -650, -92.86]); assert.match(rec.rows[4].problem, /−₹650, −92\.86% of Shopify's/);
+assert.deepEqual(gw.difference(1030, 1000), { shopifyAmount: 1000, diff: 30, diffPct: 3 }); assert.equal(gw.difference(5, 0).diffPct, null);
+assert.equal(rec.rows[0].diff, undefined, 'a row that agrees has no difference');
 
 // --- is it already in Tally? (a fake journal reader)
 const tjr = (no, date, narration, lines, extra = {}) => ({ no, date, narration, lines: lines.map(([ledger, amount]) => ({ ledger, amount, bills: [] })), cancelled: false, optional: false, ...extra });
