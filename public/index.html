@@ -3513,7 +3513,9 @@ $('codh-excel').onclick = (ev) => {
 // ================================================================================================
 let pgData = null, pgFilter = '', pgTimer = null, pgReady = false, pgSel = new Set();
 const PG_CARDS = [['', 'All rows'], ['matched', 'Matched'], ['review', 'To review'], ['unmatched', 'Not found'], ['over', 'Over 1% off Shopify'], ['intally', 'Already in Tally'], ['nottally', 'Not in Tally (ready to post)']];
-const pgIs = (r, f) => !f || (f === 'over' ? Boolean(r.diffOver) : f === 'intally' ? r.tally?.state === 'booked' : f === 'nottally' ? (r.status === 'matched' && r.tally?.state === 'missing') : r.status === f);
+// A row that is in Tally now is done: it is listed under "Already in Tally" and no longer under "To review" / "Over 1% off Shopify", even if it was a review row.
+const pgBooked = (r) => r.tally?.state === 'booked';
+const pgIs = (r, f) => !f || (f === 'over' ? Boolean(r.diffOver) && !pgBooked(r) : f === 'intally' ? pgBooked(r) : f === 'nottally' ? (r.status === 'matched' && r.tally?.state === 'missing') : f === 'review' ? r.status === 'review' && !pgBooked(r) : r.status === f);
 const pgTallyCell = (r) => {
   const t = r.tally;
   if (!t) return '<span class="muted">—</span>';
