@@ -122,7 +122,8 @@ assert.equal(rec.rows[3].by, 'order number in reference'); assert.equal(rec.rows
 assert.match(rec.rows[4].problem, /order total is ₹700/);
 // the difference and its % of Shopify's amount: ₹50 against an order of ₹700 is 92.86% less
 assert.deepEqual([rec.rows[4].shopifyAmount, rec.rows[4].diff, rec.rows[4].diffPct], [700, -650, -92.86]); assert.match(rec.rows[4].problem, /−₹650, −92\.86% of Shopify's/);
-assert.deepEqual(gw.difference(1030, 1000), { shopifyAmount: 1000, diff: 30, diffPct: 3 }); assert.equal(gw.difference(5, 0).diffPct, null);
+assert.deepEqual(gw.difference(1030, 1000), { shopifyAmount: 1000, diff: 30, diffPct: 3, diffOver: true }); assert.equal(gw.difference(5, 0).diffPct, null);
+assert.equal(gw.difference(1010, 1000).diffOver, false, 'exactly 1% is still within the limit'); assert.equal(gw.difference(1010.1, 1000).diffOver, true); assert.equal(gw.difference(970, 1000).diffOver, true, 'under by 3%'); assert.equal(rec.rows[4].diffOver, true);
 assert.equal(rec.rows[0].diff, undefined, 'a row that agrees has no difference');
 
 // --- is it already in Tally? (a fake journal reader)

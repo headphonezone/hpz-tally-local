@@ -3511,8 +3511,8 @@ $('codh-excel').onclick = (ev) => {
 // three Journal files for download. No Tally involved here.
 // ================================================================================================
 let pgData = null, pgFilter = '', pgTimer = null, pgReady = false, pgSel = new Set();
-const PG_CARDS = [['', 'All rows'], ['matched', 'Matched'], ['review', 'To review'], ['unmatched', 'Not found'], ['intally', 'Already in Tally'], ['nottally', 'Not in Tally (ready to post)']];
-const pgIs = (r, f) => !f || (f === 'intally' ? r.tally?.state === 'booked' : f === 'nottally' ? (r.status === 'matched' && r.tally?.state === 'missing') : r.status === f);
+const PG_CARDS = [['', 'All rows'], ['matched', 'Matched'], ['review', 'To review'], ['unmatched', 'Not found'], ['over', 'Over 1% off Shopify'], ['intally', 'Already in Tally'], ['nottally', 'Not in Tally (ready to post)']];
+const pgIs = (r, f) => !f || (f === 'over' ? Boolean(r.diffOver) : f === 'intally' ? r.tally?.state === 'booked' : f === 'nottally' ? (r.status === 'matched' && r.tally?.state === 'missing') : r.status === f);
 const pgTallyCell = (r) => {
   const t = r.tally;
   if (!t) return '<span class="muted">—</span>';
@@ -3616,7 +3616,7 @@ function pgTallyLine(d) {
   return `<div>Tally (${t.journals} journals, ${fmtDate(t.from)} to ${fmtDate(t.to)}): <b>${t.booked}</b> already booked · <b>${t.missing}</b> not yet${t.twice ? ` · <span class="bad">${t.twice} booked more than once</span>` : ''}`
     + (c ? ` · commission journals: <b>${c.booked}</b> of ${c.days} day${c.days === 1 ? '' : 's'} booked${c.missing ? ` (<b>₹${inr(c.missingAmount)}</b> not yet)` : ''}` : '') + '</div>';
 }
-const pgDiffCell = (r) => r.diff ? `<span class="bad">${r.diff > 0 ? '+' : '−'}${inr(Math.abs(r.diff))}${r.diffPct == null ? '' : `<br>${r.diff > 0 ? '+' : '−'}${Math.abs(r.diffPct)}%`}</span><div class="muted" style="font-size:11px">Shopify ${inr(r.shopifyAmount)}</div>` : '';
+const pgDiffCell = (r) => r.diff ? `<span class="${r.diffOver ? 'bad' : ''}" style="${r.diffOver ? 'font-weight:700;background:#fee2e2;padding:1px 5px;border-radius:5px' : 'color:#b45309'}" title="${r.diffOver ? 'More than 1% away from Shopify' : 'Within 1% of Shopify'}">${r.diff > 0 ? '+' : '−'}${inr(Math.abs(r.diff))}${r.diffPct == null ? '' : `<br>${r.diff > 0 ? '+' : '−'}${Math.abs(r.diffPct)}%`}</span><div class="muted" style="font-size:11px">Shopify ${inr(r.shopifyAmount)}</div>` : '';
 const pgMatches = (r, q) => !q || [r.ref, r.orderNumber, r.email, r.problem, r.by, String(r.amount), inr(r.amount)].some((v) => String(v || '').toLowerCase().includes(q));
 function pgRender() {
   const d = pgData, rows = d?.rows || [], q = $('pg-q').value.trim().toLowerCase();
@@ -3633,7 +3633,7 @@ function pgRender() {
     return `<tr><td>${pgCanPost(r) ? `<input type="checkbox" class="pg-pick" data-i="${r.id}" ${pgSel.has(r.id) ? 'checked' : ''}>` : ''}</td><td><span class="pill ${cls}">${label}</span></td><td>${pgTallyCell(r)}</td><td>${r.kind === 'refund' ? '<span class="bad">refund</span>' : 'payment'}</td>
       <td>${r.date ? fmtDate(r.date) : '—'}</td><td style="font-family:ui-monospace,Consolas,monospace">${esc(r.ref)}</td>
       <td>${esc(r.orderNumber)}</td><td>${esc(r.email)}</td><td class="num">${inr(r.amount)}</td><td class="num">${pgDiffCell(r)}</td><td class="muted">${esc(r.by)}</td>
-      <td>${r.problem ? `<span class="bad">${esc(r.problem)}</span>` : ''}</td></tr>`;
+      <td>${r.problem ? `<span ${r.diff && !r.diffOver ? 'style="color:#b45309"' : 'class="bad"'}>${esc(r.problem)}</span>` : ''}</td></tr>`;
   }).join('') : '<tr><td colspan="12" class="muted" style="padding:22px">No rows match.</td></tr>';
   $('pg-rows').querySelectorAll('.pg-pick').forEach((c) => c.onchange = () => { c.checked ? pgSel.add(+c.dataset.i) : pgSel.delete(+c.dataset.i); pgPostBtn($('pg-run').disabled); $('pg-all').checked = pickable.length > 0 && pickable.every((r) => pgSel.has(r.id)); });
   $('pg-all').checked = pickable.length > 0 && pickable.every((r) => pgSel.has(r.id));
