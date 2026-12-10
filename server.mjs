@@ -2898,7 +2898,7 @@ async function pgRun(gateway, parsed, fileName) {
     await pgTally(R);
     R.files = await gw.buildFiles(gateway, parsed, R.rows);
     const s = R.summary, t = R.tally;
-    S.pgJob = { running: false, error: '', message: `${s.total} ${label} rows against ${orders} Shopify orders (${range.from} to ${range.to})${older ? `, ${older} older ones found by payment id` : ''}: ${s.matched} matched, ${s.review} to review, ${s.unmatched} not found.`
+    S.pgJob = { running: false, error: '', message: `${s.total} ${label} rows, ${orders} Shopify orders looked up (only the ones named in the file): ${s.matched} matched, ${s.review} to review, ${s.unmatched} not found.`
       + (t?.error ? ` Tally was not checked: ${t.error}` : ` In Tally already: ${t.booked} of ${s.total}, ${t.missing} not yet.`) };
   } catch (err) {
     S.pgJob = { running: false, message: '', error: err.message };

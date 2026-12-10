@@ -103,8 +103,7 @@ const oldOrder = order('#900', 'old@x.com', 1500, OLD);
 const named = order('#900901', 'named@x.com', 700, 'pay_N');
 const looked = [];
 const fakeShopify = {
-  fetchOrders: async () => orders,
-  fetchByPaymentIds: async (ids) => { looked.push(...ids); return ids.includes(OLD) ? [oldOrder] : []; },
+  fetchByPaymentIds: async (ids) => { looked.push(...ids); return [...orders, oldOrder].filter((o) => o.transactions.some((t) => ids.includes(t.paymentId))); },
   fetchByOrderNumbers: async (nums) => (nums.includes('900901') ? [named] : []),
   indexOrders,
 };
@@ -115,8 +114,8 @@ const rec = await gw.reconcile('razorpay', { gateway: 'razorpay', rows: [
   { kind: 'payment', date: '2026-10-28', ref: 'previous order id - #900901', amount: 700, entity: 'payment' },
   { kind: 'payment', date: '2026-10-28', ref: '#900901', amount: 50, entity: 'payment' },
 ], commission: 0, commissionDate: null, entities: {} }, fakeShopify);
-assert.deepEqual(looked, [OLD], 'only a Shopify-shaped reference is searched');
-assert.equal(rec.older, 2);
+assert.deepEqual(looked.sort(), ['pay_A', OLD].sort(), 'only the references of the report are searched — not a date range; junk and order-number references are not payment ids');
+assert.equal(rec.orders, 3, 'pay_A, the old refund order and #900901 — nothing else is read');
 assert.equal(gw.orderNoIn('previous order id - #984286'), '984286'); assert.equal(gw.orderNoIn('Ronin (Demo) i'), null); assert.equal(gw.orderNoIn('123456'), '123456');
 assert.deepEqual(rec.rows.map((r) => [r.status, r.orderNumber]), [['matched', '1001'], ['matched', '900'], ['unmatched', ''], ['matched', '900901'], ['review', '900901']]);
 assert.equal(rec.rows[3].by, 'order number in reference'); assert.equal(rec.rows[3].email, 'named@x.com');
@@ -274,6 +273,17 @@ await assert.rejects(gw.parseFile('cashfree', await book([['Event Type', 'Sale T
   assert.equal(sus.length, 1); assert.equal(sus[0].ledgerentries[1].billallocations[0].name, '1001'); assert.equal(sus[0].narration, '');
   assert.equal(res.rows[0].suspenseNo, sus[0].vouchernumber, 'the row says which Suspense journal went with it');
   const lastLine = out.map((v) => v.vouchernumber); assert.equal(new Set(lastLine).size, 3, 'three journals, three numbers');
+}
+// --- Cashfree rows with no payment id: the customer's orders of the report's dates are asked for by e-mail, nothing else
+{
+  const asked = [];
+  const cfOrder = order('#777', 'mail@x.com', 450, 'pay_Z');
+  const shop = { fetchByPaymentIds: async () => [], fetchByOrderNumbers: async () => [], indexOrders,
+    fetchByEmails: async (emails, from, to) => { asked.push([emails, from, to]); return [cfOrder]; } };
+  const r = await gw.reconcile('cashfree', { gateway: 'cashfree', rows: [{ kind: 'payment', date: '2026-10-28', ref: '', amount: 450, email: 'Mail@x.com', entity: 'payment' }], commission: 0, entities: {} }, shop);
+  assert.deepEqual(asked, [[['mail@x.com'], '2026-10-13', '2026-10-28']], 'one e-mail, the report dates less the look-back');
+  assert.deepEqual([r.rows[0].status, r.rows[0].orderNumber, r.rows[0].by], ['matched', '777', 'e-mail + amount']);
+  assert.equal(r.orders, 1);
 }
 // --- posting speed: invoice days limited to the orders' dates; one read-back for several accepted batches
 {
