@@ -1117,7 +1117,7 @@ async function ucTakenNumbers(company, from, to) {
   for (const v of await salesNumbersInRange(ymd8(shift(from, -TAKEN_MARGIN_DAYS)), ymd8(shift(to, TAKEN_MARGIN_DAYS)))) {
     // A number on two vouchers (cancelled + re-entered) counts as live if any copy is live.
     const prev = taken.get(v.no);
-    taken.set(v.no, { cancelled: v.cancelled && (!prev || prev.cancelled), type: v.type, date: v.date });
+    taken.set(v.no, { cancelled: v.cancelled && (!prev || prev.cancelled), type: v.type, date: v.date, ref: (!v.cancelled && v.ref) || prev?.ref || v.ref });
   }
   for (const n of ucStore.issuedNumbers(company)) if (!taken.has(n)) taken.set(n, { cancelled: false, type: 'posted from this app', date: null });
   return taken;
@@ -1146,7 +1146,7 @@ async function ucTakenLater(company, fromIso, toIso) {
       const to = monthEnd < wTo ? monthEnd : wTo;
       for (const v of await salesNumbersInRange(ymd8(from), ymd8(to))) {
         const prev = map.get(v.no);
-        map.set(v.no, { cancelled: v.cancelled && (!prev || prev.cancelled), type: v.type, date: v.date });
+        map.set(v.no, { cancelled: v.cancelled && (!prev || prev.cancelled), type: v.type, date: v.date, ref: (!v.cancelled && v.ref) || prev?.ref || v.ref });
       }
       from = shift(to, 1);
     }
@@ -1275,6 +1275,15 @@ async function ucBuild(from, to) {
           r.warnings = [...(r.warnings || []), `voucher ${r.invoice} already exists in Tally, dated ${ymdText(t.date)} (not on its order date)`];
           r.status = 'intally';
         }
+        // Order-number check: the ORDER already on a live Sales invoice in Tally (any date this year, any number), or twice in this list.
+        const byOrder = ucsales.invoicesByOrder(taken, later);
+        const stillOpen = open.filter((r) => r.status !== 'intally');
+        const sameList = new Map();
+        for (const r of stillOpen) { const k = ucsales.orderKey(r.sale_order_number); if (k) sameList.set(k, [...(sameList.get(k) || []), r.invoice]); }
+        for (const r of stillOpen) {
+          const p = ucsales.orderAlreadyInvoiced(r.invoice, r.sale_order_number, byOrder) || ucsales.orderTwiceInList(r.invoice, r.sale_order_number, sameList);
+          if (p) { r.problems = [...(r.problems || []), p]; r.status = 'blocked'; }
+        }
       }
     } finally { ucBusy = false; }
     S.ucReport = { builtAt: new Date().toISOString(), from, to, company: ctx.company, office, rowCount, rows, ...ucCount(rows) };
@@ -1346,9 +1355,16 @@ async function ucCreateBatch(invoices, testMode, postDate = null) {
     // 1) Fresh duplicate check across the whole set in one scoped call, not one per voucher.
     const taken = await ucTakenNumbers(company, S.ucReport.from, S.ucReport.to);
     for (const [k, v] of await ucTakenLater(company, S.ucReport.from, S.ucReport.to)) if (!taken.has(k)) taken.set(k, v);   // posted under another date
+    // ...and the order-number check again, fresh: the order already on a live Sales invoice in Tally, or twice in this posting.
+    const byOrder = ucsales.invoicesByOrder(taken), postingOrders = new Map();
     const toPost = [];
     for (const r of list) {
       if (taken.has(r.invoice)) { r.status = 'intally'; r.tally_cancelled = taken.get(r.invoice).cancelled; continue; }
+      const ok = ucsales.orderKey(r.sale_order_number);
+      const clash = ucsales.orderAlreadyInvoiced(r.invoice, r.sale_order_number, byOrder)
+        || (ok && postingOrders.has(ok) ? ucsales.orderTwiceInList(r.invoice, r.sale_order_number, new Map([[ok, [postingOrders.get(ok)]]])) : null);
+      if (clash) { r.status = 'failed'; r.failure = clash; result.failed++; continue; }
+      if (ok) postingOrders.set(ok, r.invoice);
       const d = postDate ? ymd8(postDate) : ucTallyDate(r.date);
       if (!d) { r.status = 'failed'; r.failure = `unrecognised date "${r.date}"`; result.failed++; continue; }
       r._tallyDate = d;
