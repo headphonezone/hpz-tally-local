@@ -8,13 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 
 import { startSelfUpdate } from './lib/selfupdate.mjs';
-import { ping, activeCompany, loadedCompanies, listGodowns, listStockItemNames, addStockItemAliases, voucherNumbersOfType, importVouchers, importMasters, existingLedgers, allLedgerNamesByLower, creditNoteItems, readCreditNote, readSalesVouchersBatch, salesWithParty, readSaleFull } from './lib/tally.mjs';
+import { ping, activeCompany, loadedCompanies, listGodowns, listStockItemNames, listStockItemsWithAliases, addStockItemAliases, voucherNumbersOfType, importVouchers, importMasters, existingLedgers, allLedgerNamesByLower, creditNoteItems, readCreditNote, readSalesVouchersBatch, salesWithParty, readSaleFull } from './lib/tally.mjs';
 import * as fvsale from './lib/fvsale.mjs';
 import * as packing from './lib/packing.mjs';
 import * as cn from './lib/creditnote.mjs';
 import * as cnStore from './lib/cnstore.mjs';
 import * as uc from './lib/uc.mjs';
 import * as ucsales from './lib/ucsales.mjs';
+import { itemIndex, resolveLineItem } from './lib/itemmatch.mjs';
 import * as ucStore from './lib/ucstore.mjs';
 import { buildReport } from './lib/report.mjs';
 import { createMaterialOut } from './lib/create.mjs';
@@ -678,8 +679,9 @@ async function handleStockJournal(url, req, res) {
 
 const RET_TYPE = 'Credit Note (Return)';
 let itemNamesCache = { at: 0, names: null };
+// The stock items for matching a credit note's lines: by name, or by an alias (lib/itemmatch.mjs).
 async function stockItemNames() {
-  if (!itemNamesCache.names || Date.now() - itemNamesCache.at > 10 * 60000) itemNamesCache = { at: Date.now(), names: new Set(await listStockItemNames()) };
+  if (!itemNamesCache.names || Date.now() - itemNamesCache.at > 10 * 60000) itemNamesCache = { at: Date.now(), names: itemIndex(await listStockItemsWithAliases(), cn.itemKey) };
   return itemNamesCache.names;
 }
 const ymdOf = (iso) => String(iso || '').slice(0, 10);
@@ -746,13 +748,9 @@ async function cnPrepare(orderNo, rmaNumbers, shared = null) {
     const unknown = needLedgers.filter((l) => !known?.has(l));
     const have = new Set([...(known || []), ...(unknown.length ? await existingLedgers(unknown) : [])]);
     for (const l of needLedgers) if (!have.has(l)) problems.push(l === note.party_ledger ? `customer ledger "${l}" not found in Tally` : `ledger "${l}" not found in Tally`);
+    // A stock item's own name or one of its aliases; posted under Tally's own name of the item.
     const items = shared?.items || await stockItemNames();
-    const byKey = new Map([...items].map((n) => [cn.itemKey(n), n]));
-    for (const l of note.lines) {
-      const exact = items.has(l.item) ? l.item : byKey.get(cn.itemKey(l.item));
-      if (exact) l.item = exact;   // post under Tally's own spelling of the name
-      else problems.push(`stock item "${l.item}" not found in Tally (name not matched)`);
-    }
+    for (const l of note.lines) resolveLineItem(items, l, problems, warnings);
   }
 
   const dates = [...new Set(selected.map((r) => r.received_date).filter(Boolean))].sort();
@@ -1160,7 +1158,7 @@ async function ucTakenLater(company, fromIso, toIso) {
 // Checks one order against Tally masters (sales/tax/charge ledgers and stock items must already exist;
 // the party ledger does not — see module note above). `known` lets a batch share lookups it already did.
 async function ucCheckMasters(note, known) {
-  const problems = [];
+  const problems = [], warnings = [];
   const namesOf = () => [...new Set([...note.lines.map((l) => l.ledger), ...note.tax.map((t) => t.ledger), ...note.charges.map((c) => c.ledger)])];
   const haveLedgers = known?.ledgers || new Set();
   // A ledger Tally knows under its older spelling (5% GST) is posted under that one, not blocked.
@@ -1176,14 +1174,10 @@ async function ucCheckMasters(note, known) {
   // Name when it applies, e.g. "Unboxed - FiiO - JT1 - Black..."), not something to infer from what
   // Tally happens to have in stock. Substituting it silently would post against the wrong physical
   // inventory. A name with no match — boxed or unboxed — stays blocked (2026-10-15 correction).
-  const items = known?.items || new Set(await listStockItemNames());
-  const byKey = new Map([...items].map((n) => [itemKey(n), n]));
-  for (const l of note.lines) {
-    const exact = items.has(l.item) ? l.item : byKey.get(itemKey(l.item));
-    if (exact) l.item = exact; // post under Tally's own spelling
-    else problems.push(`stock item "${l.item}" not found in Tally (name not matched)`);
-  }
-  return { problems, ledgers: foundLedgers, items, renamed };
+  // A stock item's own name or one of its aliases (2026-12-12); posted under Tally's own name of the item.
+  const items = known?.items || itemIndex(await listStockItemsWithAliases(), itemKey);
+  for (const l of note.lines) resolveLineItem(items, l, problems, warnings);
+  return { problems, warnings, ledgers: foundLedgers, items, renamed };
 }
 
 async function ucPrepare(order, { ctx, taken, known } = {}) {
@@ -1195,6 +1189,7 @@ async function ucPrepare(order, { ctx, taken, known } = {}) {
   if (computed.ok && !alreadyPosted) {
     masters = await ucCheckMasters(computed.note, known);
     problems.push(...masters.problems);
+    warnings.push(...masters.warnings);
     for (const [from, to] of masters.renamed) warnings.push(`ledger "${from}" is "${to}" in Tally — posted to that`);
   }
   return {
@@ -1245,7 +1240,7 @@ async function ucBuild(from, to) {
     try {
       ctx = await ucTallyContext();
       const taken = await ucTakenNumbers(ctx.company, from, to);
-      const items = new Set(await listStockItemNames());
+      const items = itemIndex(await listStockItemsWithAliases(), itemKey);   // stock items by name or alias
       // Which office the open company is: its own sales are prepared; the other office's are only counted (status 'other').
       office = ucsales.officeOfCompany(ctx.company);
       const want = new Set();
