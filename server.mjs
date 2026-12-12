@@ -1234,7 +1234,7 @@ async function ucBuild(from, to) {
   try {
     // Asked up to today, then cut back to the days picked: an invoice Unicommerce changed later is only in a report reaching that day.
     const ask = ucsales.reportWindow(from, to, gst.istToday());
-    if (ask.to !== to) S.ucJob.message = `Pulling the Unicommerce sales report (${from} to today, so invoices Unicommerce changed later are included)…`;
+    if (ask.to !== to) S.ucJob.message = `Pulling the Unicommerce sales report (${from} to ${ask.to}, so invoices Unicommerce changed later are included)…`;
     const report = await uc.fetchSalesReport(ask.from, ask.to);
     const orders = ask.to === to ? report.orders : ucsales.ordersInDays(report.orders, from, to);
     const rowCount = ask.to === to ? report.rowCount : orders.reduce((n, o) => n + (o.rows?.length || 0), 0);
